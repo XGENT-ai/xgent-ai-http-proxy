@@ -95,11 +95,35 @@ void main() {
   });
 
   test('hands the build its tag only when it has one', () {
-    expect(package.buildDefines(env: 'pre', tag: 'v0.9.4-pre.2+1'), {
+    expect(
+      package.buildDefines(env: 'pre', tag: 'v0.9.4-pre.2+1', release: false),
+      {
+        'APP_ENV': 'pre',
+        'RELEASE_TAG': 'v0.9.4-pre.2+1',
+        'BUILD_MODE': 'development',
+      },
+    );
+    expect(package.buildDefines(env: 'pre', release: false), {
       'APP_ENV': 'pre',
-      'RELEASE_TAG': 'v0.9.4-pre.2+1',
+      'BUILD_MODE': 'development',
     });
-    expect(package.buildDefines(env: 'pre'), {'APP_ENV': 'pre'});
+  });
+
+  test('a production build embeds the update source and its key', () {
+    expect(
+      package.buildDefines(
+        env: 'stable',
+        release: true,
+        updateBaseUrl: 'https://download.xgent.ai/http-proxy/',
+        updatePublicKeyBase64: 'a-base64-key',
+      ),
+      {
+        'APP_ENV': 'stable',
+        'UPDATE_BASE_URL': 'https://download.xgent.ai/http-proxy/',
+        'UPDATE_PUBLIC_KEY': 'a-base64-key',
+        'BUILD_MODE': 'production',
+      },
+    );
   });
 
   test('refuses to package while a native build hook is skipped', () {
@@ -194,25 +218,25 @@ hooks:
 
     expect(
       names(ReleaseOs.windows, ['exe', 'zip'], arch: ReleaseArch.arm64),
-      'FlClash-0.9.4-pre.2-windows-arm64-setup.exe '
-      'FlClash-0.9.4-pre.2-windows-arm64-portable.zip',
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-windows-arm64-setup.exe '
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-windows-arm64-portable.zip',
     );
     expect(
       names(ReleaseOs.linux, ['deb', 'rpm', 'appimage']),
-      'FlClash-0.9.4-pre.2-linux-amd64.deb '
-      'FlClash-0.9.4-pre.2-linux-amd64.rpm '
-      'FlClash-0.9.4-pre.2-linux-amd64.AppImage',
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-linux-amd64.deb '
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-linux-amd64.rpm '
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-linux-amd64.AppImage',
     );
     expect(
       names(ReleaseOs.macos, ['dmg'], arch: ReleaseArch.arm64),
-      'FlClash-0.9.4-pre.2-macos-arm64.dmg',
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-macos-arm64.dmg',
     );
     expect(
       names(ReleaseOs.android, ['apk']),
-      'FlClash-0.9.4-pre.2-android-arm64.apk '
-      'FlClash-0.9.4-pre.2-android-armv7.apk '
-      'FlClash-0.9.4-pre.2-android-amd64.apk '
-      'FlClash-0.9.4-pre.2-android-universal.apk',
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-android-arm64.apk '
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-android-armv7.apk '
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-android-amd64.apk '
+      'XGENT-HTTP-Proxy-0.9.4-pre.2-android-universal.apk',
     );
     expect(() => names(ReleaseOs.macos, ['deb']), throwsA(isA<PackageError>()));
   });
@@ -385,9 +409,9 @@ hooks:
         ReleaseArch.amd64,
         'deb',
       );
-      final checksums = writeManifest(dir, [entry]);
+      final checksums = writeManifest(dir, [entry], buildMode: productionBuildMode);
 
-      expect(checksums, 'FlClash-0.9.4-SHA256SUMS');
+      expect(checksums, 'XGENT-HTTP-Proxy-0.9.4-SHA256SUMS');
       expect(
         File(p.join(dir, checksums)).readAsStringSync(),
         '${sha256.convert(utf8.encode(entry.name))}  ${entry.name}\n',
@@ -395,10 +419,11 @@ hooks:
       final json = jsonDecode(
         File(p.join(dir, manifestName)).readAsStringSync(),
       );
+      expect(json['buildMode'], productionBuildMode);
       expect(json['checksums'], checksums);
       expect(json['artifacts'], [
         {
-          'name': 'FlClash-0.9.4-linux-amd64.deb',
+          'name': 'XGENT-HTTP-Proxy-0.9.4-linux-amd64.deb',
           'sha256': entry.sha256,
           'size': entry.name.length,
           'line': 'rs',
@@ -418,25 +443,25 @@ hooks:
       final out = p.join(temp.path, 'dist');
       writeManifest(linux, [
         await artifact(linux, ReleaseOs.linux, ReleaseArch.amd64, 'deb'),
-      ]);
+      ], buildMode: productionBuildMode);
       writeManifest(macos, [
         await artifact(macos, ReleaseOs.macos, ReleaseArch.arm64, 'dmg'),
-      ]);
+      ], buildMode: productionBuildMode);
 
       final checksums = await mergeManifests([linux, macos], out);
 
       expect(readManifest(out).map((entry) => entry.name), [
-        'FlClash-0.9.4-linux-amd64.deb',
-        'FlClash-0.9.4-macos-arm64.dmg',
+        'XGENT-HTTP-Proxy-0.9.4-linux-amd64.deb',
+        'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg',
       ]);
       expect(
         File(
           p.join(out, checksums),
         ).readAsLinesSync().map((l) => l.split('  ').last),
-        ['FlClash-0.9.4-linux-amd64.deb', 'FlClash-0.9.4-macos-arm64.dmg'],
+        ['XGENT-HTTP-Proxy-0.9.4-linux-amd64.deb', 'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg'],
       );
       expect(
-        File(p.join(out, 'FlClash-0.9.4-macos-arm64.dmg')).existsSync(),
+        File(p.join(out, 'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg')).existsSync(),
         isTrue,
       );
     });
@@ -449,7 +474,7 @@ hooks:
         ReleaseArch.amd64,
         'deb',
       );
-      writeManifest(dir, [entry]);
+      writeManifest(dir, [entry], buildMode: productionBuildMode);
       File(p.join(dir, entry.name)).writeAsStringSync('changed');
 
       expect(
@@ -469,7 +494,10 @@ hooks:
         line: ReleaseLine.dev,
       );
 
-      expect(() => writeManifest(dir, [rs, dev]), throwsA(isA<PackageError>()));
+      expect(
+        () => writeManifest(dir, [rs, dev], buildMode: productionBuildMode),
+        throwsA(isA<PackageError>()),
+      );
     });
   });
 }

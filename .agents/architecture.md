@@ -2276,3 +2276,30 @@ address namespace (`\\.\pipe\FlClashCore_<32 hex>` on Windows, `/tmp/FlClashSock
 contract, Dart-side peer-PID verification on Windows and, on Unix, the Core socket that `plugins/rust_api` sets to
 mode `0600` so only the owning user (and the root-effective Core) can connect. When the Helper service itself shuts
 down, it unconditionally stops the Core process it owns; under systemd the unit's control group does the same.
+
+## Update Channel And Manifest
+
+The app updates from a static, signed manifest instead of a release feed, so the trust anchor is an offline key rather
+than the host that serves the files. The source (`updateBaseUrl`) and the Ed25519 public key
+(`updatePublicKeyBase64`) are compile-time defines that `tool/package.dart` writes into `env.json`; a build without
+them refuses to check at all and never falls back to an upstream address. The base URL must be `https`, or plain
+`http` only on a loopback host, and `releaseDio` runs with redirects disabled: every 3xx is a refusal, for the
+manifest, the signature and the installer alike.
+
+- `<base>/<channel>/latest.json` serves `stable` and `pre` as separate files, and `latest.json.sig` is a detached
+  Ed25519 signature over the exact manifest bytes. The client verifies the signature against the embedded key before
+  parsing anything, so a tampered or malformed manifest never reaches the parser.
+- The manifest names its `schema`, `channel`, `tag`, optional `notes`/`notesUrl`, and one entry per artifact with the
+  exact `releaseAssetName` spelling plus its size and sha256. `UpdateManifest.parse` rejects a schema, channel, tag or
+  artifact name that does not match, and the installers live at `<base>/<tag>/<name>`.
+- `UpdateManifest.toReleaseMap` turns a verified manifest into the release map the update UI already consumes, with
+  `tag_name`, `notesUrl` and a direct `url` per asset; the same map drives version comparison, the download and the
+  "no file" fallback links, so no code path ever guesses a URL from a bare tag.
+- `tool/release.dart` owns the keys and the publish tree: `keygen` writes the 0600 seed file and the public key,
+  `stage` refuses development manifests and a `--tag` mismatch, signs the merged manifest and copies the artifacts,
+  and `verify` re-runs the client's parse and signature check over a local publish directory plus per-file size and
+  sha256.
+- `MacosAppUpdate.verifyIdentity` runs between the bundle-id check and quarantine removal: in every build mode the
+  staged bundle must pass `codesign --verify --deep --strict`, and in `production` it must additionally carry the
+  running app's TeamIdentifier and pass `spctl --assess`. Only `BUILD_MODE=development` builds are exempt from the
+  identity comparison.

@@ -88,5 +88,28 @@ void main() {
       expect(result.stdout, contains('--dart-define=SAFE_MODE=true'));
       expect(result.stdout, contains('-d macos'));
     });
+
+    test('release passes the variables on as release tool options', () {
+      final result = _make([
+        '-n',
+        'release',
+        'COMMAND=stage',
+        'TAG=v1.2.3',
+        'CHANNEL=pre',
+        'KEY=/keys/update-signing.key',
+        'OUT=publish',
+        'MANIFESTS=dist/manifest.json',
+      ]);
+
+      expect(
+        (result.stdout as String)
+            .trim()
+            .split(RegExp(r'[\s\\]+'))
+            .join(' '),
+        'dart tool/release.dart stage --out publish --tag v1.2.3 '
+        '--channel pre --key-file /keys/update-signing.key '
+        '--manifest dist/manifest.json',
+      );
+    });
   }, skip: _hasMake ? false : 'make is not installed');
 }

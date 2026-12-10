@@ -169,9 +169,9 @@ class CommonAction extends _$CommonAction {
       );
       if (res == true) {
         if (asset == null) {
-          _openReleasePage(tag);
+          _openReleaseUrl(data, asset);
         } else {
-          unawaited(_downloadUpdate(tag, updateAssetName(tag, asset)));
+          unawaited(_downloadUpdate(data, asset));
         }
       } else if (!isUser && res == false) {
         ref
@@ -188,8 +188,14 @@ class CommonAction extends _$CommonAction {
     }
   }
 
-  void _openReleasePage(String tag) {
-    unawaited(openReleasePage(tag));
+  void _openReleaseUrl(Map<String, dynamic> release, SelfUpdateAsset? asset) {
+    unawaited(
+      openReleasePage(
+        tag: release['tag_name'] as String,
+        notesUrl: release['notesUrl'] as String?,
+        asset: asset,
+      ),
+    );
   }
 
   /// Downloads the latest release for this build even when it is not newer.
@@ -205,11 +211,16 @@ class CommonAction extends _$CommonAction {
       tag: LoadingTag.checkUpdate,
     );
     if (release == null) return;
-    final tag = release['tag_name'] as String;
-    await _downloadUpdate(tag, updateAssetName(tag, asset));
+    await _downloadUpdate(release, asset);
   }
 
-  Future<void> _downloadUpdate(String tag, String name) async {
+  Future<void> _downloadUpdate(
+    Map<String, dynamic> release,
+    SelfUpdateAsset asset,
+  ) async {
+    final tag = release['tag_name'] as String;
+    final channel = UpdateChannel.values.byName(release['channel'] as String);
+    final name = updateAssetName(tag, asset);
     final download = ref.read(updateDownloadStateProvider.notifier);
     if (download.value != null) return;
     final cancelToken = CancelToken();
@@ -222,6 +233,7 @@ class CommonAction extends _$CommonAction {
       await Directory(directory).create(recursive: true);
       var shown = 0;
       final path = await request.downloadVerifiedRelease(
+        channel: channel,
         tag: tag,
         name: name,
         directory: directory,
@@ -256,7 +268,7 @@ class CommonAction extends _$CommonAction {
         return;
       }
       if (error is ReleaseFileMissingException) {
-        _openReleasePage(tag);
+        _openReleaseUrl(release, asset);
         dialogs.showBanner(currentAppLocalizations.updateFileMissing);
         return;
       }
@@ -365,7 +377,7 @@ class CommonAction extends _$CommonAction {
       confirmText: currentAppLocalizations.goDownload,
     );
     if (res == true) {
-      _openReleasePage(tag);
+      unawaited(openReleasePage(tag: tag, asset: selfUpdateAsset));
     }
   }
 }

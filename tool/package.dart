@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/release_asset.dart';
+import 'package:fl_clash/common/update_manifest.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -52,6 +54,32 @@ ArgParser createPackageArgParser() {
           'HEAD, else a nightly name.',
     )
     ..addOption('out', defaultsTo: 'dist', help: 'Output directory.')
+    ..addFlag(
+      'release',
+      negatable: false,
+      help:
+          'Production build: requires --notary-profile, --update-base-url '
+          'and --update-pub-key, signs and notarizes.',
+    )
+    ..addOption(
+      'notary-profile',
+      help: 'notarytool keychain profile of the production macOS build.',
+    )
+    ..addOption(
+      'update-base-url',
+      help:
+          'Update source the build embeds; https, or http on a loopback '
+          'host without --release.',
+    )
+    ..addOption(
+      'update-pub-key',
+      help: 'update-signing.pub whose base64 key the build embeds.',
+    )
+    ..addOption(
+      'expected-sha256',
+      help:
+          'Release certificate SHA-256 the Android production APKs must carry.',
+    )
     ..addFlag(
       'dry-run',
       negatable: false,
@@ -117,6 +145,21 @@ ReleaseArch desktopArch(
   return arch;
 }
 
+String _updatePublicKeyBase64(String path) {
+  final content = File(path).readAsStringSync().trim();
+  try {
+    final key = base64.decode(content);
+    if (key.length != 32) {
+      throw PackageError(
+        '$path holds a ${key.length}-byte public key, expected 32',
+      );
+    }
+  } on FormatException {
+    throw PackageError('$path does not hold a base64 public key');
+  }
+  return content;
+}
+
 List<String> packagesNotBuildingAssets(String pubspec) {
   final document = loadYaml(pubspec);
   if (document is! Map) return const [];
@@ -138,6 +181,10 @@ List<String> flutterBuildArguments(
   return [
     'build',
     if (android) 'apk' else context.os.name,
+    // flutter build macos defaults to the Release configuration, which the
+    // development mode may not sign or notarize.
+    if (!android && !context.release && context.os == ReleaseOs.macos)
+      '--debug',
     '--dart-define-from-file=env.json',
     if (android && split.isNotEmpty) ...[
       '--split-per-abi',
@@ -152,24 +199,50 @@ List<String> flutterBuildArguments(
   ];
 }
 
-/// The app compares a prerelease by its tag, since its version name is only
-/// `X.Y.Z`; see installedReleaseVersion in lib/common/app_update.dart.
-Map<String, String> buildDefines({required String env, String? tag}) {
-  return {'APP_ENV': env, 'RELEASE_TAG': ?tag};
+/// The app reads the update source from these defines; a production build
+/// carries the real source and key, a development build runs unconfigured or
+/// against a loopback host.
+Map<String, String> buildDefines({
+  required String env,
+  String? tag,
+  required bool release,
+  String updateBaseUrl = '',
+  String updatePublicKeyBase64 = '',
+}) {
+  return {
+    'APP_ENV': env,
+    'RELEASE_TAG': ?tag,
+    if (updateBaseUrl.isNotEmpty) 'UPDATE_BASE_URL': updateBaseUrl,
+    if (updatePublicKeyBase64.isNotEmpty)
+      'UPDATE_PUBLIC_KEY': updatePublicKeyBase64,
+    'BUILD_MODE': release ? 'production' : 'development',
+  };
 }
 
 List<Step> planBuild(
   PackageContext context, {
   required String env,
   String? tag,
+  required String updateBaseUrl,
+  required String updatePublicKeyBase64,
   required List<ReleaseArch> androidArches,
   required bool verbose,
 }) {
-  final defines = buildDefines(env: env, tag: tag);
+  final defines = buildDefines(
+    env: env,
+    tag: tag,
+    release: context.release,
+    updateBaseUrl: updateBaseUrl,
+    updatePublicKeyBase64: updatePublicKeyBase64,
+  );
   final steps = <Step>[
     Task('write env.json with ${jsonEncode(defines)}', () async {
       File(context.path('env.json')).writeAsStringSync(jsonEncode(defines));
     }),
+    if (context.release && context.os == ReleaseOs.android)
+      Task('check the Android release signing inputs', () async {
+        checkAndroidReleaseSigning(context.root);
+      }),
     Task('install the packaging tools ${context.os.name} is missing', () {
       return ensurePackagingTools(context.os, context.arch);
     }),
@@ -251,6 +324,56 @@ Future<int> _package(ArgResults results) async {
   }
 
   final env = results['env'] as String;
+  final release = results['release'] as bool;
+  final notaryProfile = results['notary-profile'] as String?;
+  final updateBaseUrl = results['update-base-url'] as String?;
+  final updatePubKey = results['update-pub-key'] as String?;
+  final expectedSha256 = results['expected-sha256'] as String?;
+  if (release) {
+    final missing = [
+      if (notaryProfile == null) '--notary-profile',
+      if (updateBaseUrl == null) '--update-base-url',
+      if (updatePubKey == null) '--update-pub-key',
+    ];
+    if (missing.isNotEmpty) {
+      throw PackageError(
+        '--release needs ${missing.join(', ')}; refusing to build an '
+        'unconfigured production package',
+      );
+    }
+    if (Uri.tryParse(updateBaseUrl!)?.scheme != 'https') {
+      throw const PackageError('--update-base-url must be https for --release');
+    }
+  } else {
+    if (updateBaseUrl != null) {
+      try {
+        normalizeUpdateBaseUrl(updateBaseUrl);
+      } on ReleaseManifestException catch (error) {
+        throw PackageError('--update-base-url is ${error.reason}');
+      }
+    }
+    if (!dryRun) {
+      final out = results['out'] as String;
+      if (!results.wasParsed('out') ||
+          p.equals(p.absolute(out), p.absolute('dist'))) {
+        throw const PackageError(
+          'a development build must name an explicit --out outside dist/, '
+          'so it cannot be uploaded as a release',
+        );
+      }
+    }
+  }
+  final updatePublicKeyBase64 = updatePubKey == null
+      ? ''
+      : _updatePublicKeyBase64(updatePubKey);
+  if (release && os == ReleaseOs.android) {
+    final fingerprint = expectedSha256?.replaceAll(':', '').toLowerCase() ?? '';
+    if (fingerprint.length != 64) {
+      throw const PackageError(
+        '--release for android needs --expected-sha256 of the release certificate',
+      );
+    }
+  }
   final targets = (results['targets'] as List<String>).isEmpty
       ? defaultTargets[os]!
       : results['targets'] as List<String>;
@@ -281,6 +404,9 @@ Future<int> _package(ArgResults results) async {
     pubspecVersion: pubspecVersionOf(root),
     description: pubspecDescriptionOf(root),
     outputDirectory: p.absolute(results['out'] as String),
+    release: release,
+    notaryProfile: notaryProfile,
+    expectedSha256: expectedSha256,
   );
   final verbose = results['verbose'] as bool;
   final plans = [
@@ -292,6 +418,8 @@ Future<int> _package(ArgResults results) async {
       context,
       env: env,
       tag: resolved.tag,
+      updateBaseUrl: release ? updateBaseUrl! : (updateBaseUrl ?? ''),
+      updatePublicKeyBase64: updatePublicKeyBase64,
       androidArches: androidArches,
       verbose: verbose,
     ),
@@ -329,7 +457,7 @@ Future<int> _package(ArgResults results) async {
   final entries = [
     for (final artifact in artifacts) await describeArtifact(context, artifact),
   ];
-  writeManifest(context.outputDirectory, entries);
+  writeManifest(context.outputDirectory, entries, buildMode: context.buildMode);
   final staging = Directory(context.stagingPath(''));
   if (staging.existsSync()) staging.deleteSync(recursive: true);
   for (final entry in entries) {

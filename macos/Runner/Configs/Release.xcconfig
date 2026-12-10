@@ -1,6 +1,10 @@
 #include "../../Flutter/Flutter-Release.xcconfig"
 #include "Warnings.xcconfig"
 
+// The Developer ID identity's team, read from the keychain; it ships inside
+// every signed app, so it is public by design.
+DEVELOPMENT_TEAM = M6B2TDZC9H
+
 // flutter_tools builds release and profile for a generic destination, which
 // defaults to a universal binary; every FlClash artifact ships one slice.
 // :default= keeps an unlisted host from resolving ARCHS to the empty string.

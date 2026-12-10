@@ -62,28 +62,28 @@ Future<void> _writeRelease(String directory) async {
       }
     }
   }
-  writeManifest(directory, entries);
+  writeManifest(directory, entries, buildMode: productionBuildMode);
 }
 
 void main() {
   test('reads the names the site asks for from its script', () {
     expect(siteAssetNames(_read(siteScript), _version), [
-      'FlClash-0.9.5-android-arm64.apk',
-      'FlClash-0.9.5-android-armv7.apk',
-      'FlClash-0.9.5-android-amd64.apk',
-      'FlClash-0.9.5-windows-amd64-setup.exe',
-      'FlClash-0.9.5-windows-arm64-setup.exe',
-      'FlClash-0.9.5-windows-amd64-portable.zip',
-      'FlClash-0.9.5-windows-arm64-portable.zip',
-      'FlClash-0.9.5-macos-arm64.dmg',
-      'FlClash-0.9.5-macos-amd64.dmg',
-      'FlClash-0.9.5-linux-amd64.deb',
-      'FlClash-0.9.5-linux-arm64.deb',
-      'FlClash-0.9.5-linux-amd64.rpm',
-      'FlClash-0.9.5-linux-arm64.rpm',
-      'FlClash-0.9.5-linux-amd64.AppImage',
-      'FlClash-0.9.5-linux-arm64.AppImage',
-      'FlClash-0.9.5-SHA256SUMS',
+      'XGENT-HTTP-Proxy-0.9.5-android-arm64.apk',
+      'XGENT-HTTP-Proxy-0.9.5-android-armv7.apk',
+      'XGENT-HTTP-Proxy-0.9.5-android-amd64.apk',
+      'XGENT-HTTP-Proxy-0.9.5-windows-amd64-setup.exe',
+      'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe',
+      'XGENT-HTTP-Proxy-0.9.5-windows-amd64-portable.zip',
+      'XGENT-HTTP-Proxy-0.9.5-windows-arm64-portable.zip',
+      'XGENT-HTTP-Proxy-0.9.5-macos-arm64.dmg',
+      'XGENT-HTTP-Proxy-0.9.5-macos-amd64.dmg',
+      'XGENT-HTTP-Proxy-0.9.5-linux-amd64.deb',
+      'XGENT-HTTP-Proxy-0.9.5-linux-arm64.deb',
+      'XGENT-HTTP-Proxy-0.9.5-linux-amd64.rpm',
+      'XGENT-HTTP-Proxy-0.9.5-linux-arm64.rpm',
+      'XGENT-HTTP-Proxy-0.9.5-linux-amd64.AppImage',
+      'XGENT-HTTP-Proxy-0.9.5-linux-arm64.AppImage',
+      'XGENT-HTTP-Proxy-0.9.5-SHA256SUMS',
     ]);
   });
 
@@ -91,13 +91,13 @@ void main() {
     expect(
       updaterAssetNames(_version),
       unorderedEquals([
-        'FlClash-0.9.5-android-arm64.apk',
-        'FlClash-0.9.5-android-armv7.apk',
-        'FlClash-0.9.5-android-amd64.apk',
-        'FlClash-0.9.5-windows-amd64-setup.exe',
-        'FlClash-0.9.5-windows-arm64-setup.exe',
-        'FlClash-0.9.5-macos-arm64.dmg',
-        'FlClash-0.9.5-macos-amd64.dmg',
+        'XGENT-HTTP-Proxy-0.9.5-android-arm64.apk',
+        'XGENT-HTTP-Proxy-0.9.5-android-armv7.apk',
+        'XGENT-HTTP-Proxy-0.9.5-android-amd64.apk',
+        'XGENT-HTTP-Proxy-0.9.5-windows-amd64-setup.exe',
+        'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe',
+        'XGENT-HTTP-Proxy-0.9.5-macos-arm64.dmg',
+        'XGENT-HTTP-Proxy-0.9.5-macos-amd64.dmg',
       ]),
     );
   });
@@ -127,10 +127,10 @@ void main() {
     test('names each reader of a missing file', () async {
       await _writeRelease(temp.path);
       File(
-        p.join(temp.path, 'FlClash-0.9.5-windows-arm64-setup.exe'),
+        p.join(temp.path, 'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe'),
       ).deleteSync();
 
-      const missing = 'FlClash-0.9.5-windows-arm64-setup.exe, which is missing';
+      const missing = 'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe, which is missing';
       expect(releaseContractFailures(Directory.current.path, temp.path), [
         '$siteScript looks for $missing',
         'in-app updater looks for $missing',
@@ -139,7 +139,7 @@ void main() {
 
     test('catches a checksum file that misstates an installer', () async {
       await _writeRelease(temp.path);
-      final sums = File(p.join(temp.path, 'FlClash-0.9.5-SHA256SUMS'));
+      final sums = File(p.join(temp.path, 'XGENT-HTTP-Proxy-0.9.5-SHA256SUMS'));
       sums.writeAsStringSync(
         sums
             .readAsLinesSync()
@@ -153,7 +153,7 @@ void main() {
 
       const failure =
           'in-app updater finds no matching sha256 for '
-          'FlClash-0.9.5-android-arm64.apk in FlClash-0.9.5-SHA256SUMS';
+          'XGENT-HTTP-Proxy-0.9.5-android-arm64.apk in XGENT-HTTP-Proxy-0.9.5-SHA256SUMS';
       expect(releaseContractFailures(Directory.current.path, temp.path), [
         failure,
       ]);
@@ -162,11 +162,11 @@ void main() {
     test('catches an installer left from an earlier run that neither list '
         'names', () async {
       await _writeRelease(temp.path);
-      const stale = 'FlClash-0.9.5-android-arm64.apk';
+      const stale = 'XGENT-HTTP-Proxy-0.9.5-android-arm64.apk';
       writeManifest(temp.path, [
         for (final entry in readManifest(temp.path))
           if (entry.name != stale) entry,
-      ]);
+      ], buildMode: productionBuildMode);
 
       expect(File(p.join(temp.path, stale)).existsSync(), isTrue);
       expect(releaseContractFailures(Directory.current.path, temp.path), [

@@ -1,12 +1,21 @@
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/system.dart' show ProcessRunner;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart';
 
 const _writeAccess = 2;
+
+@visibleForTesting
+String Function() resolveBuildMode = () => buildMode;
+
+const _identityFailure = MacosUpdateException(
+  'the update is not signed by the same developer',
+);
 
 final _access = DynamicLibrary.process()
     .lookupFunction<
@@ -159,8 +168,54 @@ class MacosAppUpdate {
     if (got != want) {
       throw MacosUpdateException('the update is $got, not $want');
     }
+    await verifyIdentity(staged);
     await _run('xattr', ['-dr', 'com.apple.quarantine', staged]);
     return staged;
+  }
+
+  /// Checks the staged bundle's code signature in every build mode, and in
+  /// production additionally that it carries the running app's team and passes
+  /// Gatekeeper assessment.
+  @visibleForTesting
+  Future<void> verifyIdentity(String staged) async {
+    final integrity = await _runProcess('codesign', [
+      '--verify',
+      '--deep',
+      '--strict',
+      staged,
+    ]);
+    if (integrity.exitCode != 0) {
+      throw _identityFailure;
+    }
+    if (resolveBuildMode() != 'production') return;
+    final team = await _teamIdentifier(bundle);
+    final stagedTeam = await _teamIdentifier(staged);
+    if (team == null || team != stagedTeam) {
+      throw _identityFailure;
+    }
+    final assessment = await _runProcess('spctl', [
+      '--assess',
+      '--type',
+      'execute',
+      staged,
+    ]);
+    if (assessment.exitCode != 0) {
+      throw _identityFailure;
+    }
+  }
+
+  /// Null when the signature cannot be read or is ad-hoc (`not set`).
+  Future<String?> _teamIdentifier(String app) async {
+    final result = await _runProcess('codesign', ['-dv', '--verbose=2', app]);
+    if (result.exitCode != 0) return null;
+    final output = '${result.stdout}${result.stderr}';
+    for (final line in const LineSplitter().convert(output)) {
+      if (line.startsWith('TeamIdentifier=')) {
+        final team = line.substring('TeamIdentifier='.length).trim();
+        return team.isEmpty || team == 'not set' ? null : team;
+      }
+    }
+    return null;
   }
 
   /// Shows a refusal `access(2)` misses, such as App Management, before the

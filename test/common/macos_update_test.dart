@@ -134,6 +134,132 @@ void main() {
     });
   });
 
+  group('verifyIdentity', () {
+    const bundle = '/Applications/XGENT HTTP Proxy.app';
+    const staged = '/tmp/update/XGENT HTTP Proxy.app';
+    const teamFailure = 'the update is not signed by the same developer';
+
+    late List<List<String>> calls;
+    var verifyExitCode = 0;
+    var teamReadExitCode = 0;
+    var spctlExitCode = 0;
+    final teams = <String, String>{};
+
+    setUp(() {
+      calls = [];
+      verifyExitCode = 0;
+      teamReadExitCode = 0;
+      spctlExitCode = 0;
+      teams
+        ..clear()
+        ..[bundle] = 'XGENTTEAM'
+        ..[staged] = 'XGENTTEAM';
+    });
+
+    Future<ProcessResult> fake(String executable, List<String> arguments) async {
+      calls.add([executable, ...arguments]);
+      return switch ((executable, arguments.first)) {
+        ('codesign', '--verify') => ProcessResult(0, verifyExitCode, '', ''),
+        ('codesign', '-dv') when teamReadExitCode != 0 => ProcessResult(
+          0,
+          teamReadExitCode,
+          '',
+          'code object is not signed at all',
+        ),
+        ('codesign', '-dv') => ProcessResult(
+          0,
+          0,
+          'Executable=/x\nTeamIdentifier=${teams[arguments.last]}\n',
+          '',
+        ),
+        ('spctl', '--assess') => ProcessResult(0, spctlExitCode, '', 'rejected'),
+        _ => throw StateError('unexpected $executable ${arguments.join(' ')}'),
+      };
+    }
+
+    Future<void> useBuildMode(String mode) async {
+      final previousMode = resolveBuildMode;
+      resolveBuildMode = () => mode;
+      addTearDown(() => resolveBuildMode = previousMode);
+    }
+
+    final rejected = isA<MacosUpdateException>().having(
+      (error) => error.message,
+      'message',
+      teamFailure,
+    );
+
+    test('development mode checks only the signature integrity', () async {
+      await useBuildMode('development');
+      spctlExitCode = 1;
+      teams.clear();
+
+      await MacosAppUpdate(bundle, runProcess: fake).verifyIdentity(staged);
+
+      expect(
+        calls,
+        contains(
+          equals([
+            'codesign',
+            '--verify',
+            '--deep',
+            '--strict',
+            staged,
+          ]),
+        ),
+      );
+      expect(calls.where((call) => call.first == 'spctl'), isEmpty);
+    });
+
+    test('production accepts the same team with a Gatekeeper pass', () async {
+      await useBuildMode('production');
+
+      await MacosAppUpdate(bundle, runProcess: fake).verifyIdentity(staged);
+
+      expect(calls.where((call) => call.first == 'spctl'), isNotEmpty);
+    });
+
+    test('production refuses an app signed by another team', () async {
+      await useBuildMode('production');
+      teams[staged] = 'OTHERTEAM';
+
+      await expectLater(
+        MacosAppUpdate(bundle, runProcess: fake).verifyIdentity(staged),
+        throwsA(rejected),
+      );
+    });
+
+    test('production refuses an ad-hoc signature', () async {
+      await useBuildMode('production');
+      teams[staged] = 'not set';
+
+      await expectLater(
+        MacosAppUpdate(bundle, runProcess: fake).verifyIdentity(staged),
+        throwsA(rejected),
+      );
+    });
+
+    test('production refuses a team identifier it cannot read', () async {
+      await useBuildMode('production');
+      teamReadExitCode = 1;
+
+      await expectLater(
+        MacosAppUpdate(bundle, runProcess: fake).verifyIdentity(staged),
+        throwsA(rejected),
+      );
+    });
+
+    test('production refuses a bundle Gatekeeper rejects', () async {
+      await useBuildMode('production');
+      spctlExitCode = 1;
+
+      await expectLater(
+        MacosAppUpdate(bundle, runProcess: fake).verifyIdentity(staged),
+        throwsA(rejected),
+      );
+    });
+  });
+
   group('writability', () {
     test('a bundle this user owns can be replaced and written', () async {
       final bundle = await makeApp(p.join(temp.path, 'FlClash.app'), 'old');

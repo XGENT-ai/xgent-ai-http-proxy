@@ -11,7 +11,40 @@ import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/request.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/state.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
+
+import '../../tool/src/package/manifest.dart';
+import '../../tool/src/release/stage.dart';
+
+Matcher manifestReason(String reason) {
+  return isA<ReleaseManifestException>().having(
+    (error) => error.reason,
+    'reason',
+    reason,
+  );
+}
+
+class _PathRecorder implements HttpClientAdapter {
+  _PathRecorder(this.paths);
+
+  final List<String> paths;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    paths.add(options.uri.path);
+    return ResponseBody.fromString('', 404);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 class _StalledHttpClient extends Fake implements HttpClient {
   @override
@@ -25,110 +58,140 @@ class _StalledHttpClient extends Fake implements HttpClient {
       Completer<HttpClientRequest>().future;
 }
 
-class _HostAdapter implements HttpClientAdapter {
-  _HostAdapter(this.byHost);
-
-  final Map<String, ResponseBody Function()> byHost;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    return byHost[options.uri.host]!();
-  }
-
-  @override
-  void close({bool force = false}) {}
+/// Answers [path] with [bytes], as a route of the loopback update server.
+Future<bool> _serveBytes(HttpRequest request, List<int> bytes) async {
+  request.response.statusCode = HttpStatus.ok;
+  request.response.add(bytes);
+  await request.response.close();
+  return true;
 }
 
-class _PathAdapter implements HttpClientAdapter {
-  _PathAdapter(this.byPath);
-
-  final Map<String, ResponseBody Function()> byPath;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final answer = byPath[options.uri.path];
-    return answer == null ? ResponseBody.fromString('', 404) : answer();
-  }
-
-  @override
-  void close({bool force = false}) {}
+Future<bool> _redirect(HttpRequest request, String path) async {
+  request.response.statusCode = HttpStatus.found;
+  request.response.headers.set(
+    HttpHeaders.locationHeader,
+    'https://elsewhere.invalid/$path',
+  );
+  await request.response.close();
+  return true;
 }
 
-class _UrlAdapter implements HttpClientAdapter {
-  _UrlAdapter(this.byUrl);
+/// The route a loopback update server consults before its publish tree;
+/// true means the route answered the request.
+typedef _Route = Future<bool> Function(HttpRequest request, String path);
 
-  final Map<String, ResponseBody Function()> byUrl;
+class _Staged {
+  _Staged(this.server, this.publicKey, this.tag, this.artifact);
 
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final answer = byUrl['${options.uri.host}${options.uri.path}'];
-    return answer == null ? ResponseBody.fromString('', 404) : answer();
-  }
+  final HttpServer server;
+  final String publicKey;
+  final String tag;
+  final String artifact;
 
-  @override
-  void close({bool force = false}) {}
+  String get base => 'http://127.0.0.1:${server.port}/';
 }
 
-/// Answers the release list by its page and everything else with a 404.
-class _PageAdapter implements HttpClientAdapter {
-  _PageAdapter(this.byPage);
-
-  final Map<String, ResponseBody Function()> byPage;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    final answer = options.uri.path.endsWith('/releases')
-        ? byPage[options.uri.queryParameters['page'] ?? '1']
-        : null;
-    return answer == null ? ResponseBody.fromString('', 404) : answer();
-  }
-
-  @override
-  void close({bool force = false}) {}
+/// Stages a signed release tree for [tag] and serves it from a loopback
+/// socket, the way `tool/release.dart stage` leaves it for the update host.
+Future<_Staged> _stagedRelease(
+  Directory temp, {
+  String tag = 'v1.0.1',
+  _Route? route,
+}) async {
+  final keys = await writeSigningKeyPair(p.join(temp.path, 'keys'));
+  final version = releaseVersionOfTag(tag);
+  final artifact = releaseAssetName(
+    version: version,
+    os: ReleaseOs.macos,
+    arch: ReleaseArch.arm64,
+    extension: 'dmg',
+  );
+  final dist = p.join(temp.path, 'dist');
+  final artifactFile = File(p.join(dist, artifact));
+  await artifactFile.create(recursive: true);
+  await artifactFile.writeAsBytes(List.filled(4096, 7));
+  writeManifest(dist, [
+    ManifestEntry(
+      name: artifact,
+      sha256: (await sha256.bind(artifactFile.openRead()).first).toString(),
+      size: await artifactFile.length(),
+      line: ReleaseLine.dev,
+      version: version,
+      channel: 'stable',
+      os: ReleaseOs.macos,
+      arch: ReleaseArch.arm64,
+      form: null,
+      commit: 'c' * 40,
+    ),
+  ], buildMode: productionBuildMode);
+  await stageRelease(
+    tag: tag,
+    channel: 'stable',
+    keyFile: keys.keyPath,
+    out: p.join(temp.path, 'publish'),
+    manifestPaths: [p.join(dist, manifestName)],
+  );
+  final server = await _serve(p.join(temp.path, 'publish'), route: route);
+  final publicKey = await File(keys.pubPath).readAsString();
+  return _Staged(server, publicKey, tag, artifact);
 }
 
-const _feed = '''
-<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en-US">
-  <id>tag:github.com,2008:https://github.com/owner/repo/releases</id>
-  <link type="text/html" rel="alternate" href="https://github.com/owner/repo/releases"/>
-  <link type="application/atom+xml" rel="self" href="https://github.com/owner/repo/releases.atom"/>
-  <title>Release notes from repo</title>
-  <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v0.9.3"/>
-    <title>v0.9.3</title>
-    <content type="html">&lt;h3&gt;Features&lt;/h3&gt;</content>
-  </entry>
-  <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v0.9.4-rs.2"/>
-  </entry>
-  <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v0.9.4-pre.2%2B2"/>
-  </entry>
-  <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v0.9.4-pre.1"/>
-  </entry>
-</feed>
-''';
+Future<HttpServer> _serve(String publish, {_Route? route}) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(server.close);
+  server.listen((request) async {
+    final path = request.uri.path.startsWith('/')
+        ? request.uri.path.substring(1)
+        : request.uri.path;
+    if (route != null && await route(request, path)) return;
+    final file = File(p.join(publish, path));
+    if (!p.isWithin(publish, file.path) || !file.existsSync()) {
+      request.response.statusCode = HttpStatus.notFound;
+      await request.response.close();
+      return;
+    }
+    await request.response.addStream(file.openRead());
+    await request.response.close();
+  });
+  return server;
+}
+
+Future<Directory> _tempDir(String prefix) async {
+  final directory = await Directory.systemTemp.createTemp(prefix);
+  addTearDown(() => directory.delete(recursive: true));
+  return directory;
+}
+
+/// The flutter_test binding answers every HttpClient with 400 unless it lets
+/// go of the overrides; the loopback tests here are the real network stack.
+void _useRealSockets() {
+  final bindingOverrides = HttpOverrides.current;
+  HttpOverrides.global = null;
+  addTearDown(() => HttpOverrides.global = bindingOverrides);
+}
+
+void _useUpdateSource(String base, String publicKey) {
+  final previousBase = resolveUpdateBaseUrl;
+  final previousPub = resolveUpdatePublicKeyBase64;
+  resolveUpdateBaseUrl = () => base;
+  resolveUpdatePublicKeyBase64 = () => publicKey;
+  addTearDown(() {
+    resolveUpdateBaseUrl = previousBase;
+    resolveUpdatePublicKeyBase64 = previousPub;
+  });
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() {
+    globalState.packageInfo = PackageInfo(
+      appName: appName,
+      packageName: packageName,
+      version: '1.0.0',
+      buildNumber: '1',
+    );
+  });
 
   test('getTextResponseForUrl propagates the typed DioException', () async {
     // flutter_test's mocked HttpClient answers every request with HTTP 400,
@@ -158,381 +221,273 @@ void main() {
     );
   });
 
-  group('latestRelease', () {
-    Request requestAnswering(Map<String, ResponseBody Function()> byHost) {
-      return Request()..dio.httpClientAdapter = _HostAdapter(byHost);
-    }
+  group('update source guards', () {
+    test('refuses to check an unconfigured source', () async {
+      _useUpdateSource('', 'a key');
 
-    test('reads the release from the API', () async {
-      final request = requestAnswering({
-        'api.github.com': () => ResponseBody.fromString(
-          '{"tag_name":"v1.2.3","body":"notes"}',
-          200,
-          headers: {
-            Headers.contentTypeHeader: [Headers.jsonContentType],
-          },
+      await expectLater(
+        Request().checkForUpdate(UpdateChannel.stable),
+        throwsA(manifestReason('update source not configured')),
+      );
+    });
+
+    test('refuses to check without a key', () async {
+      _useUpdateSource('https://download.xgent.ai/http-proxy', '');
+
+      await expectLater(
+        Request().checkForUpdate(UpdateChannel.stable),
+        throwsA(manifestReason('update source not configured')),
+      );
+    });
+
+    test('refuses a base url that is neither https nor loopback http', () {
+      _useUpdateSource('http://download.xgent.ai/http-proxy', 'a key');
+
+      expect(
+        Request().checkForUpdate(UpdateChannel.stable),
+        throwsA(manifestReason('insecure base url')),
+      );
+    });
+
+    test('normalizes the trailing slash before naming the manifest', () async {
+      final paths = <String>[];
+      final client = Request()..releaseDio.httpClientAdapter = _PathRecorder(paths);
+      _useUpdateSource('https://download.xgent.ai/http-proxy/', 'a key');
+
+      expect(await client.checkForUpdate(UpdateChannel.stable), isNull);
+      expect(paths, ['/http-proxy/stable/latest.json']);
+    });
+  });
+
+  group('over a loopback update source', () {
+    test('answers null when the channel is not published', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_unpublished');
+      final server = await _serve(p.join(temp.path, 'empty'));
+      _useUpdateSource('http://127.0.0.1:${server.port}/', 'a key');
+
+      expect(await Request().checkForUpdate(UpdateChannel.stable), isNull);
+    });
+
+    test('refuses a signature that does not verify', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_signature');
+      final staged = await _stagedRelease(temp, route: (rq, path) async {
+        if (path == 'stable/latest.json.sig') {
+          return _serveBytes(rq, utf8.encode(base64.encode(List.filled(64, 0))));
+        }
+        return false;
+      });
+      _useUpdateSource(staged.base, staged.publicKey);
+
+      await expectLater(
+        Request().checkForUpdate(UpdateChannel.stable),
+        throwsA(manifestReason('signature')),
+      );
+    });
+
+    test('refuses a manifest redirect instead of following it', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_redirect');
+      final server = await _serve(p.join(temp.path, 'empty'), route: _redirect);
+      _useUpdateSource('http://127.0.0.1:${server.port}/', 'a key');
+
+      await expectLater(
+        Request().checkForUpdate(UpdateChannel.stable),
+        throwsA(manifestReason('redirect')),
+      );
+    });
+
+    test('refuses a signature redirect instead of following it', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_redirect');
+      final staged = await _stagedRelease(temp, route: (rq, path) async {
+        if (path == 'stable/latest.json.sig') return _redirect(rq, path);
+        return false;
+      });
+      _useUpdateSource(staged.base, staged.publicKey);
+
+      await expectLater(
+        Request().newestRelease(UpdateChannel.stable),
+        throwsA(manifestReason('redirect')),
+      );
+    });
+
+    test('refuses a download redirect instead of following it', () async {
+      _useRealSockets();
+      const tag = 'v1.0.1';
+      final artifact = releaseAssetName(
+        version: releaseVersionOfTag(tag),
+        os: ReleaseOs.macos,
+        arch: ReleaseArch.arm64,
+        extension: 'dmg',
+      );
+      final temp = await _tempDir('request_redirect');
+      final staged = await _stagedRelease(temp, route: (rq, path) async {
+        if (path == '$tag/$artifact') return _redirect(rq, path);
+        return false;
+      });
+      _useUpdateSource(staged.base, staged.publicKey);
+      final update = p.join(temp.path, 'update');
+      await Directory(update).create(recursive: true);
+
+      await expectLater(
+        Request().downloadVerifiedRelease(
+          channel: UpdateChannel.stable,
+          tag: staged.tag,
+          name: staged.artifact,
+          directory: update,
         ),
-      });
-
-      expect(await request.latestRelease(), {
-        'tag_name': 'v1.2.3',
-        'body': 'notes',
-      });
-    });
-
-    test(
-      'falls back to the release page when the API is rate limited',
-      () async {
-        final request = requestAnswering({
-          'api.github.com': () => ResponseBody.fromString('{}', 403),
-          'github.com': () => ResponseBody.fromString(
-            '',
-            302,
-            headers: {
-              HttpHeaders.locationHeader: [
-                'https://github.com/owner/repo/releases/tag/v1.2.4',
-              ],
-            },
-          ),
-        });
-
-        expect(await request.latestRelease(), {'tag_name': 'v1.2.4'});
-      },
-    );
-
-    test('fails instead of answering when neither endpoint does', () async {
-      final request = requestAnswering({
-        'api.github.com': () => ResponseBody.fromString('{}', 403),
-        'github.com': () => ResponseBody.fromString('', 503),
-      });
-
-      await expectLater(request.latestRelease(), throwsA(isA<DioException>()));
-    });
-  });
-
-  group('newestRelease', () {
-    ResponseBody json(Object body, [int status = 200]) {
-      return ResponseBody.fromString(
-        jsonEncode(body),
-        status,
-        headers: {
-          Headers.contentTypeHeader: [Headers.jsonContentType],
-        },
-      );
-    }
-
-    Request requestAnswering(Map<String, ResponseBody Function()> byUrl) {
-      return Request()..dio.httpClientAdapter = _UrlAdapter(byUrl);
-    }
-
-    Map<String, Object> listed(
-      String tag, {
-      bool draft = false,
-      String? body,
-      bool uploaded = true,
-    }) {
-      return {
-        'tag_name': tag,
-        'draft': draft,
-        'body': ?body,
-        'assets': [
-          if (uploaded) {'name': updateChecksumsName(tag)},
-          {'name': 'FlClash-${releaseVersionOfTag(tag)}-android-arm64.apk'},
-        ],
-      };
-    }
-
-    const api = 'api.github.com/repos/$repository/releases';
-    const feed = 'github.com/$repository/releases.atom';
-
-    test('stable reads only the latest release', () async {
-      final request = requestAnswering({
-        '$api/latest': () => json({'tag_name': 'v1.2.0'}),
-        api: () => json([
-          {'tag_name': 'v1.3.0-pre.1'},
-        ]),
-      });
-
-      expect(await request.newestRelease(UpdateChannel.stable), {
-        'tag_name': 'v1.2.0',
-      });
-    });
-
-    test('pre takes the newest dev release from the list', () async {
-      final request = requestAnswering({
-        api: () => json([
-          listed('v1.3.0-rs.4', body: 'rs'),
-          listed('v1.3.0-pre.9', draft: true),
-          listed('v1.3.0-pre.2', body: 'pre 2'),
-          listed('v1.3.0-pre.10', body: 'pre 10'),
-          listed('v1.2.0', body: 'stable'),
-        ]),
-      });
-
-      final release = await request.newestRelease(UpdateChannel.pre);
-
-      expect(release['tag_name'], 'v1.3.0-pre.10');
-      expect(release['body'], 'pre 10');
-    });
-
-    test('pre answers a stable release newer than every prerelease', () async {
-      final request = requestAnswering({
-        api: () => json([listed('v1.3.0-pre.2'), listed('v1.3.0')]),
-      });
-
-      expect(
-        (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-        'v1.3.0',
+        throwsA(manifestReason('redirect')),
       );
     });
 
-    test('pre looks past a full page with no dev release on it', () async {
-      final request = Request()
-        ..dio.httpClientAdapter = _PageAdapter({
-          '1': () =>
-              json([for (var i = 1; i <= 100; i++) listed('v1.3.0-rs.$i')]),
-          '2': () => json([listed('v1.3.0-pre.2')]),
-        });
-
-      expect(
-        (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-        'v1.3.0-pre.2',
-      );
-    });
-
-    test('pre skips a release still uploading its files', () async {
-      final request = requestAnswering({
-        api: () => json([
-          listed('v1.3.0-pre.3', uploaded: false),
-          listed('v1.3.0-pre.2'),
-        ]),
-      });
-
-      expect(
-        (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-        'v1.3.0-pre.2',
-      );
-    });
-
-    String published(String tag) {
-      final uri = releaseAssetUri(tag, updateChecksumsName(tag));
-      return '${uri.host}${uri.path}';
-    }
-
-    ResponseBody redirect() => ResponseBody.fromString('', 302);
-
-    test('pre falls back to the feed when the API is rate limited', () async {
-      final request = requestAnswering({
-        api: () => json({'message': 'rate limited'}, 403),
-        feed: () => ResponseBody.fromString(_feed, 200),
-        published('v0.9.4-pre.2+2'): redirect,
-        published('v0.9.4-pre.1'): redirect,
-      });
-
-      expect(await request.newestRelease(UpdateChannel.pre), {
-        'tag_name': 'v0.9.4-pre.2+2',
-      });
-    });
-
-    test('pre skips a feed tag whose release has no files yet', () async {
-      final request = requestAnswering({
-        api: () => json({'message': 'rate limited'}, 403),
-        feed: () => ResponseBody.fromString(_feed, 200),
-        published('v0.9.4-pre.1'): redirect,
-      });
-
-      expect(await request.newestRelease(UpdateChannel.pre), {
-        'tag_name': 'v0.9.4-pre.1',
-      });
-    });
-
-    const unnamed = ['nightly', 'v1.3.0-beta-1', 'v1.2.0+1'];
-
-    test(
-      'pre passes over a listed tag no release files are named after',
-      () async {
-        final request = requestAnswering({
-          api: () => json([
-            for (final tag in unnamed)
-              {'tag_name': tag, 'draft': false, 'assets': <Object>[]},
-            listed('v1.2.0-pre.2'),
-          ]),
-        });
-
-        expect(
-          (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-          'v1.2.0-pre.2',
-        );
-      },
-    );
-
-    String entryOf(String tag) =>
-        '<entry><link rel="alternate" type="text/html" '
-        'href="https://github.com/$repository/releases/tag/'
-        '${Uri.encodeComponent(tag)}"/></entry>';
-
-    String feedOf(List<String> tags) => [
-      '<feed xmlns="http://www.w3.org/2005/Atom">',
-      ...tags.map(entryOf),
-      '</feed>',
-    ].join('\n');
-
-    test(
-      'pre passes over a feed tag no release files are named after',
-      () async {
-        final request = requestAnswering({
-          api: () => json({'message': 'rate limited'}, 403),
-          feed: () => ResponseBody.fromString(
-            feedOf([...unnamed, 'v1.2.0-pre.2']),
-            200,
-          ),
-          published('v1.2.0-pre.2'): redirect,
-        });
-
-        expect(await request.newestRelease(UpdateChannel.pre), {
-          'tag_name': 'v1.2.0-pre.2',
-        });
-      },
-    );
-
-    test(
-      'pre looks past every feed tag whose release has no files yet',
-      () async {
-        final request = requestAnswering({
-          api: () => json({'message': 'rate limited'}, 403),
-          feed: () => ResponseBody.fromString(
-            feedOf([for (var n = 5; n > 0; n--) 'v1.2.0-pre.$n']),
-            200,
-          ),
-          published('v1.2.0-pre.1'): redirect,
-        });
-
-        expect(await request.newestRelease(UpdateChannel.pre), {
-          'tag_name': 'v1.2.0-pre.1',
-        });
-      },
-    );
-
-    test('pre fails when neither the API nor the feed answers', () async {
-      final request = requestAnswering({
-        api: () => json({}, 403),
-        feed: () => ResponseBody.fromString('', 503),
-      });
+    test('reports a missing manifest as a missing latest.json', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_missing');
+      final server = await _serve(p.join(temp.path, 'empty'));
+      _useUpdateSource('http://127.0.0.1:${server.port}/', 'a key');
+      final update = p.join(temp.path, 'update');
+      await Directory(update).create(recursive: true);
 
       await expectLater(
-        request.newestRelease(UpdateChannel.pre),
-        throwsA(isA<DioException>()),
-      );
-    });
-  });
-
-  test('releaseTagsOfFeed reads every entry and decodes the tag', () {
-    expect(releaseTagsOfFeed(_feed).toList(), [
-      'v0.9.3',
-      'v0.9.4-rs.2',
-      'v0.9.4-pre.2+2',
-      'v0.9.4-pre.1',
-    ]);
-  });
-
-  group('downloadVerifiedRelease', () {
-    final name = releaseAssetName(
-      version: '1.2.3',
-      os: ReleaseOs.android,
-      arch: ReleaseArch.arm64,
-      extension: 'apk',
-    );
-    final package = utf8.encode('package');
-    final digest = sha256.convert(package).toString();
-    late Directory directory;
-
-    setUp(() async {
-      directory = await Directory.systemTemp.createTemp('release');
-    });
-
-    tearDown(() => directory.delete(recursive: true));
-
-    const release = '/$repository/releases/download/v1.2.3';
-    final sumsPath = '$release/${updateChecksumsName('v1.2.3')}';
-
-    Request requestAt(Map<String, ResponseBody Function()> byPath) {
-      return Request()..releaseDio.httpClientAdapter = _PathAdapter(byPath);
-    }
-
-    Request requestServing(String sums, List<int> asset) {
-      return requestAt({
-        sumsPath: () => ResponseBody.fromString(sums, 200),
-        '$release/$name': () => ResponseBody.fromBytes(asset, 200),
-      });
-    }
-
-    Future<String> download(Request request) {
-      return request.downloadVerifiedRelease(
-        tag: 'v1.2.3',
-        name: name,
-        directory: directory.path,
-      );
-    }
-
-    test('keeps a file matching the published digest', () async {
-      final request = requestServing('$digest  $name\n', package);
-
-      final path = await download(request);
-
-      expect(await File(path).readAsBytes(), package);
-    });
-
-    test('refuses a file that does not match', () async {
-      final request = requestServing('$digest  $name\n', utf8.encode('x'));
-
-      await expectLater(
-        download(request),
-        throwsA(isA<ReleaseNotVerifiedException>()),
-      );
-    });
-
-    test('reports an asset the listing does not name as missing', () async {
-      final request = requestServing('$digest  other.apk\n', package);
-
-      await expectLater(
-        download(request),
-        throwsA(isA<ReleaseFileMissingException>()),
-      );
-      expect(directory.listSync(), isEmpty);
-    });
-
-    test('reports a checksum file the release lacks as missing', () async {
-      final request = requestAt({});
-
-      await expectLater(
-        download(request),
-        throwsA(isA<ReleaseFileMissingException>()),
-      );
-    });
-
-    test('reports an asset the release lacks as missing', () async {
-      final request = requestAt({
-        sumsPath: () => ResponseBody.fromString('$digest  $name\n', 200),
-      });
-
-      await expectLater(
-        download(request),
+        Request().downloadVerifiedRelease(
+          channel: UpdateChannel.stable,
+          tag: 'v1.0.1',
+          name: 'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
+          directory: update,
+        ),
         throwsA(
           isA<ReleaseFileMissingException>().having(
             (error) => error.name,
             'name',
-            name,
+            'latest.json',
           ),
         ),
       );
     });
 
-    test('leaves any other failure as it was', () async {
-      final request = requestAt({
-        sumsPath: () => ResponseBody.fromString('', 503),
-      });
+    test('serves a newer staged release and verifies its download', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_staged');
+      final staged = await _stagedRelease(temp);
+      _useUpdateSource(staged.base, staged.publicKey);
+      final client = Request();
 
-      await expectLater(download(request), throwsA(isA<DioException>()));
+      final release = await client.checkForUpdate(UpdateChannel.stable);
+
+      expect(release?['tag_name'], 'v1.0.1');
+      expect(release?['channel'], 'stable');
+      final asset = (release?['assets'] as List).single as Map;
+      expect(asset['name'], staged.artifact);
+      expect(asset['url'], '${staged.base}v1.0.1/${staged.artifact}');
+
+      final update = p.join(temp.path, 'update');
+      await Directory(update).create(recursive: true);
+      final path = await client.downloadVerifiedRelease(
+        channel: UpdateChannel.stable,
+        tag: staged.tag,
+        name: staged.artifact,
+        directory: update,
+      );
+
+      expect(path, p.join(update, staged.artifact));
+      expect(
+        (await sha256.bind(File(path).openRead()).first).toString(),
+        asset['sha256'],
+      );
+    });
+
+    test('answers null when the staged release is not newer', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_current');
+      final staged = await _stagedRelease(temp, tag: 'v1.0.0');
+      _useUpdateSource(staged.base, staged.publicKey);
+
+      expect(await Request().checkForUpdate(UpdateChannel.stable), isNull);
+    });
+
+    test('reports a tag the manifest no longer names as missing', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_superseded');
+      final staged = await _stagedRelease(temp);
+      _useUpdateSource(staged.base, staged.publicKey);
+      final update = p.join(temp.path, 'update');
+      await Directory(update).create(recursive: true);
+
+      await expectLater(
+        Request().downloadVerifiedRelease(
+          channel: UpdateChannel.stable,
+          tag: 'v1.0.2',
+          name: staged.artifact,
+          directory: update,
+        ),
+        throwsA(
+          isA<ReleaseFileMissingException>().having(
+            (error) => error.name,
+            'name',
+            staged.artifact,
+          ),
+        ),
+      );
+      expect(Directory(update).listSync(), isEmpty);
+    });
+
+    test('reports an asset the manifest does not name as missing', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_unnamed');
+      final staged = await _stagedRelease(temp);
+      _useUpdateSource(staged.base, staged.publicKey);
+      final update = p.join(temp.path, 'update');
+      await Directory(update).create(recursive: true);
+
+      await expectLater(
+        Request().downloadVerifiedRelease(
+          channel: UpdateChannel.stable,
+          tag: staged.tag,
+          name: 'other.dmg',
+          directory: update,
+        ),
+        throwsA(
+          isA<ReleaseFileMissingException>().having(
+            (error) => error.name,
+            'name',
+            'other.dmg',
+          ),
+        ),
+      );
+      expect(Directory(update).listSync(), isEmpty);
+    });
+
+    test('refuses a download whose bytes do not match its manifest', () async {
+      _useRealSockets();
+      const tag = 'v1.0.1';
+      final artifact = releaseAssetName(
+        version: releaseVersionOfTag(tag),
+        os: ReleaseOs.macos,
+        arch: ReleaseArch.arm64,
+        extension: 'dmg',
+      );
+      final temp = await _tempDir('request_tampered');
+      final staged = await _stagedRelease(temp, route: (rq, path) async {
+        if (path == '$tag/$artifact') {
+          return _serveBytes(rq, List.filled(4096, 8));
+        }
+        return false;
+      });
+      _useUpdateSource(staged.base, staged.publicKey);
+      final update = p.join(temp.path, 'update');
+      await Directory(update).create(recursive: true);
+
+      await expectLater(
+        Request().downloadVerifiedRelease(
+          channel: UpdateChannel.stable,
+          tag: staged.tag,
+          name: staged.artifact,
+          directory: update,
+        ),
+        throwsA(isA<ReleaseNotVerifiedException>()),
+      );
     });
   });
 

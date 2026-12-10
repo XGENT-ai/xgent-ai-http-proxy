@@ -2,7 +2,7 @@
 import 'dart:convert';
 import 'dart:ffi' show Abi;
 
-const releaseFilePrefix = 'FlClash';
+const releaseFilePrefix = 'XGENT-HTTP-Proxy';
 
 enum ReleaseLine { dev, rs }
 
@@ -122,10 +122,6 @@ String updateAssetName(String tag, SelfUpdateAsset asset) {
 /// `v1.2.0+1`, which no release file can be named after.
 bool namesReleaseFiles(String tag) =>
     _version.hasMatch(releaseVersionOfTag(tag));
-
-String updateChecksumsName(String tag) {
-  return releaseChecksumsName(releaseVersionOfTag(tag));
-}
 
 final _checksumLine = RegExp(r'^([0-9a-fA-F]{64}) [ *](.+)$');
 

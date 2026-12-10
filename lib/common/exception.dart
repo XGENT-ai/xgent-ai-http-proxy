@@ -39,3 +39,14 @@ final class ReleaseNotVerifiedException implements Exception {
   @override
   String toString() => 'ReleaseNotVerifiedException: $name';
 }
+
+/// Why the signed update manifest was refused: an unconfigured or insecure
+/// source, a redirect, a failed signature, or a field that failed to parse.
+final class ReleaseManifestException implements Exception {
+  final String reason;
+
+  const ReleaseManifestException(this.reason);
+
+  @override
+  String toString() => 'ReleaseManifestException: $reason';
+}

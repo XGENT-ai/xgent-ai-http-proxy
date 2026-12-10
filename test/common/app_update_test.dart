@@ -17,26 +17,26 @@ void main() {
     test('names the APK built for the running ABI', () {
       expect(
         nameOn(Abi.androidArm64, replaceable: false),
-        'FlClash-0.9.4-android-arm64.apk',
+        'XGENT-HTTP-Proxy-0.9.4-android-arm64.apk',
       );
       expect(
         nameOn(Abi.androidArm, replaceable: false),
-        'FlClash-0.9.4-android-armv7.apk',
+        'XGENT-HTTP-Proxy-0.9.4-android-armv7.apk',
       );
       expect(
         nameOn(Abi.androidX64, replaceable: false),
-        'FlClash-0.9.4-android-amd64.apk',
+        'XGENT-HTTP-Proxy-0.9.4-android-amd64.apk',
       );
     });
 
     test('names the Windows installer only for an installed build', () {
       expect(
         nameOn(Abi.windowsX64, replaceable: true),
-        'FlClash-0.9.4-windows-amd64-setup.exe',
+        'XGENT-HTTP-Proxy-0.9.4-windows-amd64-setup.exe',
       );
       expect(
         nameOn(Abi.windowsArm64, replaceable: true),
-        'FlClash-0.9.4-windows-arm64-setup.exe',
+        'XGENT-HTTP-Proxy-0.9.4-windows-arm64-setup.exe',
       );
       expect(nameOn(Abi.windowsX64, replaceable: false), isNull);
     });
@@ -44,11 +44,11 @@ void main() {
     test('names the macOS dmg only for a bundle the updater can replace', () {
       expect(
         nameOn(Abi.macosArm64, replaceable: true),
-        'FlClash-0.9.4-macos-arm64.dmg',
+        'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg',
       );
       expect(
         nameOn(Abi.macosX64, replaceable: true),
-        'FlClash-0.9.4-macos-amd64.dmg',
+        'XGENT-HTTP-Proxy-0.9.4-macos-amd64.dmg',
       );
       expect(nameOn(Abi.macosArm64, replaceable: false), isNull);
     });
@@ -65,12 +65,78 @@ void main() {
 
     expect(
       updateAssetName('v0.9.4-pre.1+2', asset),
-      'FlClash-0.9.4-pre.1.2-android-arm64.apk',
+      'XGENT-HTTP-Proxy-0.9.4-pre.1.2-android-arm64.apk',
     );
-    expect(
-      updateChecksumsName('v0.9.4-pre.1+2'),
-      'FlClash-0.9.4-pre.1.2-SHA256SUMS',
-    );
+  });
+
+  group('releaseAssetUri', () {
+    test('joins the update base, the tag and the asset name', () {
+      final previousBase = resolveUpdateBaseUrl;
+      resolveUpdateBaseUrl = () => 'https://download.xgent.ai/http-proxy/';
+      addTearDown(() => resolveUpdateBaseUrl = previousBase);
+
+      expect(
+        releaseAssetUri('v1.0.0', 'XGENT-HTTP-Proxy-1.0.0-macos-arm64.dmg'),
+        Uri.parse(
+          'https://download.xgent.ai/http-proxy/v1.0.0/'
+          'XGENT-HTTP-Proxy-1.0.0-macos-arm64.dmg',
+        ),
+      );
+    });
+  });
+
+  group('openReleasePage', () {
+    final launched = <Uri>[];
+    late Future<bool> Function(Uri uri) previousLaunch;
+
+    setUp(() {
+      launched.clear();
+      previousLaunch = launchReleasePage;
+      launchReleasePage = (uri) async {
+        launched.add(uri);
+        return true;
+      };
+    });
+
+    tearDown(() => launchReleasePage = previousLaunch);
+
+    test('opens the notes url the manifest names', () async {
+      expect(
+        await openReleasePage(
+          tag: 'v1.0.0',
+          notesUrl: 'https://download.xgent.ai/http-proxy/notes',
+        ),
+        isTrue,
+      );
+      expect(launched, [
+        Uri.parse('https://download.xgent.ai/http-proxy/notes'),
+      ]);
+    });
+
+    test('opens the platform asset url when there is no notes url', () async {
+      final previousBase = resolveUpdateBaseUrl;
+      resolveUpdateBaseUrl = () => 'https://download.xgent.ai/http-proxy/';
+      addTearDown(() => resolveUpdateBaseUrl = previousBase);
+      const asset = (
+        os: ReleaseOs.macos,
+        arch: ReleaseArch.arm64,
+        form: null,
+        extension: 'dmg',
+      );
+
+      expect(await openReleasePage(tag: 'v1.0.0', asset: asset), isTrue);
+      expect(launched, [
+        Uri.parse(
+          'https://download.xgent.ai/http-proxy/v1.0.0/'
+          'XGENT-HTTP-Proxy-1.0.0-macos-arm64.dmg',
+        ),
+      ]);
+    });
+
+    test('opens nothing without a notes url or an asset', () async {
+      expect(await openReleasePage(tag: 'v1.0.0'), isFalse);
+      expect(launched, isEmpty);
+    });
   });
 
   group('releaseChecksum', () {
@@ -79,21 +145,27 @@ void main() {
 
     test('reads the entry sha256sum wrote for a file', () {
       final sums =
-          '$digest  FlClash-0.9.5-android-arm64.apk\n'
-          '${'0' * 64}  FlClash-0.9.5-windows-amd64-setup.exe\n';
+          '$digest  XGENT-HTTP-Proxy-0.9.5-android-arm64.apk\n'
+          '${'0' * 64}  XGENT-HTTP-Proxy-0.9.5-windows-amd64-setup.exe\n';
 
-      expect(releaseChecksum(sums, 'FlClash-0.9.5-android-arm64.apk'), digest);
+      expect(
+        releaseChecksum(sums, 'XGENT-HTTP-Proxy-0.9.5-android-arm64.apk'),
+        digest,
+      );
     });
 
     test('accepts the binary marker, upper case and CRLF', () {
-      final sums = '${digest.toUpperCase()} *FlClash.apk\r\n';
+      final sums = '${digest.toUpperCase()} *XGENT-HTTP-Proxy.apk\r\n';
 
-      expect(releaseChecksum(sums, 'FlClash.apk'), digest);
+      expect(releaseChecksum(sums, 'XGENT-HTTP-Proxy.apk'), digest);
     });
 
     test('answers null for a file the listing does not name', () {
-      expect(releaseChecksum('$digest  other.apk\n', 'FlClash.apk'), isNull);
-      expect(releaseChecksum('not a listing', 'FlClash.apk'), isNull);
+      expect(
+        releaseChecksum('$digest  other.apk\n', 'XGENT-HTTP-Proxy.apk'),
+        isNull,
+      );
+      expect(releaseChecksum('not a listing', 'XGENT-HTTP-Proxy.apk'), isNull);
     });
   });
 

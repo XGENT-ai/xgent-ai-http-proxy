@@ -122,8 +122,8 @@ class AboutView extends ConsumerWidget {
               _buildLinkItem(
                 glyph: AppGlyphs.code,
                 title: appLocalizations.project,
-                url: 'https://github.com/$repository',
-                label: 'github.com/$repository',
+                url: sourceRepositoryUrl,
+                label: 'git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy',
               ),
               _buildLinkItem(
                 glyph: AppGlyphs.cpu,
@@ -132,10 +132,10 @@ class AboutView extends ConsumerWidget {
                 label: 'github.com/chen08209/Clash.Meta',
               ),
               _buildLinkItem(
-                glyph: AppGlyphs.send,
-                title: 'Telegram',
-                url: 'https://t.me/FlClash',
-                label: 't.me/FlClash',
+                glyph: AppGlyphs.code,
+                title: 'FlClash (chen08209)',
+                url: 'https://github.com/chen08209/FlClash',
+                label: 'github.com/chen08209/FlClash',
               ),
             ],
           ),

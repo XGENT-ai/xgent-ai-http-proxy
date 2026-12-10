@@ -18,6 +18,9 @@ class PackageContext {
     required this.pubspecVersion,
     required this.description,
     required this.outputDirectory,
+    this.release = false,
+    this.notaryProfile,
+    this.expectedSha256,
   });
 
   final String root;
@@ -32,6 +35,14 @@ class PackageContext {
   final String pubspecVersion;
   final String description;
   final String outputDirectory;
+
+  /// Production builds sign and notarize; development builds stay ad-hoc and
+  /// must never be uploaded as a release.
+  final bool release;
+  final String? notaryProfile;
+  final String? expectedSha256;
+
+  String get buildMode => release ? 'production' : 'development';
 
   String get buildName => pubspecVersion.split('+').first;
 

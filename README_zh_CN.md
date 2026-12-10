@@ -1,135 +1,117 @@
 <div align="center">
 
-<img src="assets/images/icon.png" alt="FlClash" width="88">
+<img src="assets/images/icon.png" alt="XGENT.ai HTTP Proxy" width="88">
 
-# FlClash
+# XGENT.ai HTTP Proxy
 
-基于 ClashMeta 的多平台代理客户端，简单易用，开源无广告。
+基于 mihomo（Clash.Meta）的多平台代理客户端，fork 自
+[FlClash](https://github.com/chen08209/FlClash)。简单易用、开源、无广告。
 
 [English](README.md) · **简体中文**
 
-[![Release](https://img.shields.io/github/v/release/chen08209/FlClash?style=flat-square&label=release)](https://github.com/chen08209/FlClash/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/chen08209/FlClash/total?style=flat-square&logo=github)](https://github.com/chen08209/FlClash/releases)
-[![License](https://img.shields.io/github/license/chen08209/FlClash?style=flat-square)](LICENSE)
-[![Telegram](https://img.shields.io/badge/Telegram-channel-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/FlClash)
-
-[官网](https://chen08209.github.io/FlClash/zh) · [下载](#下载) · [更新日志](CHANGELOG.md) · [从源码构建](#从源码构建)
+[源码仓库](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy) · [下载](#下载) · [从源码构建](#从源码构建)
 
 </div>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="snapshots/preview-dark.png">
-    <img alt="FlClash 在 MacBook 与手机上的仪表盘" src="snapshots/preview.png" width="92%">
+    <img alt="MacBook 与手机上的 XGENT.ai HTTP Proxy 界面" src="snapshots/preview.png" width="92%">
   </picture>
 </p>
 
-## 功能
+## 特性
 
-- **一个应用覆盖 Android、Windows、macOS 和 Linux**，桌面端同时提供 x64 与 ARM64 版本。
-- **mihomo（Clash.Meta）内核**：规则分流、代理组、延迟测试、系统代理与 TUN 模式。
-- **配置管理**：通过订阅链接或文件导入配置，内置编辑器，支持覆写脚本以及自定义规则、代理和代理组。
-- **实时查看**连接、请求、DNS 查询和日志。
-- **Material You 设计，融合 Apple 式交互**：支持动态取色、浅色与深色主题，连续曲率圆角，弹出面板可在几档高度间吸附，布局随屏幕从手机到桌面自适应。
-- **备份与恢复**：通过 WebDAV 或本地文件。
-- **平台细节**：Android 上有快捷设置磁贴、分应用代理和 Android TV 支持；桌面端有托盘菜单和全局快捷键。
-- **开源无广告**，以 GPL-3.0 协议发布。
+- **Windows、macOS、Linux 三端一个应用**，桌面端提供 x64 与 ARM64 构建。
+- **mihomo 内核**：规则路由、代理组、延迟测试、系统代理与 TUN 模式。
+- **订阅配置**：支持链接或文件导入，内置编辑器、覆写脚本与自定义规则、代理和代理组。
+- **实时视图**：连接、请求、DNS 查询与日志。
+- **Material You 设计与 Apple 风格交互**：动态取色、明暗主题、连续圆角、多档高度贴片，布局随手机到桌面自适应。
+- **签名的自托管更新**：应用只安装清单带有效 Ed25519 签名、文件哈希与清单 SHA-256 一致的更新；下载拒绝跳转与非 HTTPS 端点。
+- **备份与恢复**：WebDAV 或本地文件。
+- **平台细节**：桌面端托盘菜单、全局快捷键与按应用代理。
+- **开源无广告**，采用 GPL-3.0 许可证。
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/chen08209/FlClash/releases/latest) 获取最新版本，或打开
-[官网](https://chen08209.github.io/FlClash/zh#download)，它会自动为你的设备选好安装包。
+安装包发布在自托管更新源 [download.xgent.ai/http-proxy](https://download.xgent.ai/http-proxy/)。应用从该源检查更新；
+每个发布是一份签名清单与它点名的安装包。
 
 | 平台 | 安装包 | 说明 |
 | --- | --- | --- |
-| Android | `arm64`（arm64-v8a）、`armv7`（armeabi-v7a）、`amd64`（x86_64）三种 APK | 绝大多数手机选 `arm64`。也可以通过下方的 F-Droid 仓库安装。 |
-| Windows 10 及以上 | 安装版（`.exe`）或便携版（`.zip`），分 x64 与 ARM64 | 骁龙等 ARM 架构笔记本选 ARM64。 |
-| macOS 12 及以上 | Apple Silicon 与 Intel 两种 DMG | 也可以通过 Homebrew 安装。 |
-| Linux | `.deb`、`.rpm` 和 AppImage，分 x64 与 ARM64 | 托盘依赖见下方说明。 |
+| Windows 10 及以上 | 安装器（`.exe`）或便携 `.zip`，x64 与 ARM64 | ARM 笔记本选 ARM64。 |
+| macOS 12 及以上 | Apple Silicon 与 Intel 的 DMG，已签名并公证 | 更新在应用内安装。 |
+| Linux | `.deb`、`.rpm` 与 AppImage，x64 与 ARM64 | 托盘图标见下方说明。 |
+| Android | 可从源码构建；安装包计划后续发布 | |
 
-<p>
-  <a href="https://chen08209.github.io/FlClash-fdroid-repo/repo?fingerprint=789D6D32668712EF7672F9E58DEEB15FBD6DCEEC5AE7A4371EA72F2AAE8A12FD"><img alt="Get it on F-Droid" src="snapshots/get-it-on-fdroid.svg" height="56"></a>
-  <a href="https://github.com/chen08209/FlClash/releases/latest"><img alt="Get it on GitHub" src="snapshots/get-it-on-github.svg" height="56"></a>
-</p>
+**macOS 首次启动**
 
-**Homebrew**
-
-```bash
-brew tap chen08209/tap
-brew install --cask flclash
-```
-
-**macOS 首次打开**
-
-应用未经 Apple 公证，macOS 第一次会拒绝打开。拖进“应用程序”后运行
-`xattr -dr com.apple.quarantine /Applications/FlClash*.app`，或在“系统设置 > 隐私与安全性”里点“仍要打开”。之后的更新在应用内直接安装。
+应用已签名并公证，Gatekeeper 可正常打开。后续更新在应用内安装。
 
 **Linux 托盘图标**
 
-托盘图标是 StatusNotifierItem。KDE Plasma、XFCE 和多数面板直接显示；GNOME 需要安装 AppIndicator and KStatusNotifierItem Support 扩展。
+托盘图标是 StatusNotifierItem。KDE Plasma、XFCE 与多数面板直接显示；GNOME 需要
+AppIndicator and KStatusNotifierItem Support 扩展。
 
-**无人值守的桌面环境**
+**无人值守桌面**
 
-FlClash 要在免责声明被接受后才会启动核心。在容器等无人点击的环境里，可在应用的环境变量中设置
-`FLCLASH_ACCEPT_DISCLAIMER=1`，首次启动时即视为接受。
+应用在免责声明被接受后才会启动内核。在无人点击的场景（如容器）里，在应用环境中设置
+`FLCLASH_ACCEPT_DISCLAIMER=1` 即视为首次启动时接受。
 
 ## 使用
 
-**通过链接导入配置。** 打开下面格式的链接，即可把订阅导入 FlClash。`clashmeta://` 和 `flclash://` 开头的链接同样可用。
+**从链接导入订阅。** 打开如下形式的链接即可把订阅导入应用；`clashmeta://` 与 `xgent://` 同样有效。
 
 ```text
-clash://install-config?url=<经过 URL 编码的订阅链接>
+clash://install-config?url=<URL 编码后的订阅链接>
 ```
 
-**Android 自动化。** Tasker、MacroDroid 等应用可以用下面的 Action 启动 Activity，从而启动、停止或切换代理：
+**Android 自动化。** Tasker、MacroDroid 等应用可以通过启动导出的确认入口 start/stop/toggle 代理；每次自动化
+触发都会先弹系统确认框，确认后才执行：
 
 ```text
-com.follow.clash.action.START
-com.follow.clash.action.STOP
-com.follow.clash.action.TOGGLE
+ai.xgent.httpproxy.action.START
+ai.xgent.httpproxy.action.STOP
+ai.xgent.httpproxy.action.TOGGLE
 ```
 
-在电脑上也可以通过 adb 触发：
+在电脑上同样可以通过 adb：
 
 ```bash
-adb shell am start -a com.follow.clash.action.TOGGLE
+adb shell am start -a ai.xgent.httpproxy.action.TOGGLE
 ```
 
 ## 从源码构建
 
-需要 [Flutter](https://docs.flutter.dev/get-started/install) 3.50（正式版构建使用 3.50.1）、[Go](https://go.dev/dl/) 1.27，
-以及通过 rustup 安装的 [Rust](https://rustup.rs/)。桌面端需要在对应系统上构建，Android 在任意系统上都能构建。
+需要 [Flutter](https://docs.flutter.dev/get-started/install) 3.50（发布构建要求 3.50.1）、
+[Go](https://go.dev/dl/) 1.27 与经 rustup 安装的 [Rust](https://rustup.rs/)。各平台在自己的主机上构建，Android
+除外（任何主机都可构建）。
 
 ```bash
-git clone --recursive https://github.com/chen08209/FlClash.git
-cd FlClash
+git clone --recursive https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy.git
+cd xgent-ai-http-proxy
 flutter pub get
-dart run tool/package.dart android   # 或 windows、macos、linux
+dart run tool/package.dart macos   # 或 windows、linux、android
 ```
 
-安装包输出到 `dist/`。Go 内核和 Rust 库会在 Flutter 构建过程中一并编译。
+产物在 `dist/`。Go 内核与 Rust 库在 Flutter 构建过程中一并编译。
 
-| 平台 | 额外依赖 |
+| 平台 | 额外需要 |
 | --- | --- |
-| Android | 带 NDK 的 Android SDK。加上 `--arch arm64` 可以只构建单个 ABI。 |
-| Windows | 编译内核用的 GCC（MinGW-w64），以及打包安装程序用的 [Inno Setup](https://jrsoftware.org/isinfo.php) 6。 |
-| macOS | Xcode 与 Node.js。脚本会通过 npm 安装 `appdmg`。 |
-| Linux | Debian 或 Ubuntu。脚本会用 apt 安装构建所需的软件包，并下载 `appimagetool`。 |
+| Android | 带 NDK 的 Android SDK。`--arch arm64` 可只构建单 ABI。 |
+| Windows | 内核需要 GCC（MinGW-w64）。本期不产出安装器。 |
+| macOS | Xcode 与 Node.js。脚本会用 npm 安装 `appdmg`。发布构建会对 DMG 签名并公证。 |
+| Linux | Debian 或 Ubuntu。脚本用 apt 安装构建依赖并下载 `appimagetool`。 |
 
-其余选项可以运行 `dart run tool/package.dart --help` 查看，例如用 `--targets` 只构建部分安装包格式，用 `--dry-run` 列出这次会生成的文件。
+其余选项（如 `--targets` 只构建部分格式、`--dry-run` 列出将写入的文件）见
+`dart run tool/package.dart --help`。
 
-## 支持
+## 来源与许可
 
-给仓库点一个 Star 是支持项目最简单的方式。问题讨论和更新通知请关注 [Telegram 频道](https://t.me/FlClash)，
-Bug 与功能建议请提交到 [GitHub Issues](https://github.com/chen08209/FlClash/issues)。
+本项目是 chen08209 的 [FlClash](https://github.com/chen08209/FlClash) 的 fork，遵循
+[GPL-3.0 许可证](LICENSE)；内核以 [chen08209/Clash.Meta](https://github.com/chen08209/Clash.Meta)
+（MetaCubeX/mihomo 的 fork）交付，同为 GPL-3.0。本 fork 延续 GPL-3.0 并在
+[git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy) 公开源码。打包的
+第三方素材清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-<a href="https://star-history.com/#chen08209/FlClash&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=chen08209/FlClash&type=Date&theme=dark">
-    <img alt="Star history" src="https://api.star-history.com/svg?repos=chen08209/FlClash&type=Date" width="640">
-  </picture>
-</a>
-
-## 许可证
-
-FlClash 以 [GPL-3.0 协议](LICENSE)发布。
+缺陷与功能请求请到[源码仓库](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy)提出。

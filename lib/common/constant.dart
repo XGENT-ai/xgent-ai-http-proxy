@@ -9,7 +9,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/widgets.dart';
 
-const appName = 'FlClash';
+const appName = 'XGENT.ai HTTP Proxy';
 const appHelperService = 'FlClashHelperService';
 const coreManifestName = 'manifest.json';
 const browserUa =
@@ -31,6 +31,12 @@ const minTextScale = 0.8;
 const watchExecution = false;
 
 const safeModeBuild = bool.fromEnvironment('SAFE_MODE');
+
+/// The update source and its trust anchor come from tool/package.dart, which
+/// writes them into env.json for --dart-define-from-file.
+const updateBaseUrl = String.fromEnvironment('UPDATE_BASE_URL');
+const updatePublicKeyBase64 = String.fromEnvironment('UPDATE_PUBLIC_KEY');
+const buildMode = String.fromEnvironment('BUILD_MODE');
 
 /// Gates what only the Concord core of the rs line can serve, such as MITM.
 /// The rs line strips each check with `tool/strip_rs_feature.dart` instead of
@@ -137,7 +143,7 @@ const configKey = 'config';
 const systemDnsRecordKey = 'system_dns_record';
 const bootRecordKey = 'boot_record';
 const appliedConfigMd5Key = 'applied_config_md5';
-const repository = 'chen08209/FlClash';
+const sourceRepositoryUrl = 'https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy';
 const maxMobileWidth = 600;
 const maxLaptopWidth = 840;
 const defaultTestUrl = 'https://www.gstatic.com/generate_204';

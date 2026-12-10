@@ -43,6 +43,12 @@ SelfUpdateAsset? Function() resolveSelfUpdateAsset = () => selfUpdateAssetFor(
       : macosAppUpdate?.canReplace ?? false,
 );
 
+// The update source is a read path of its own, so lib code and tests both
+// resolve it through these: tests point them at a loopback host and a
+// throwaway key.
+String Function() resolveUpdateBaseUrl = () => updateBaseUrl;
+
+String Function() resolveUpdatePublicKeyBase64 = () => updatePublicKeyBase64;
 final MacosAppUpdate? macosAppUpdate = switch (system.isMacOS
     ? appBundleOf(Platform.resolvedExecutable)
     : null) {
@@ -90,14 +96,28 @@ String installedVersionName(
   builtTag: builtTag,
 ).replaceFirst(RegExp('^v'), '');
 
-Future<bool> openReleasePage(String tag) {
-  return launchReleasePage(
-    Uri.https('github.com', '/$repository/releases/tag/$tag'),
-  );
+/// Opens the manifest's notes URL, or the platform asset's direct download
+/// address when the manifest names none; false when neither exists.
+Future<bool> openReleasePage({
+  required String tag,
+  String? notesUrl,
+  SelfUpdateAsset? asset,
+}) {
+  if (notesUrl case final url? when url.isNotEmpty) {
+    return launchReleasePage(Uri.parse(url));
+  }
+  final name = asset == null ? null : updateAssetName(tag, asset);
+  return name == null
+      ? Future.value(false)
+      : launchReleasePage(releaseAssetUri(tag, name));
 }
 
 Uri releaseAssetUri(String tag, String name) {
-  return Uri.https('github.com', '/$repository/releases/download/$tag/$name');
+  final base = resolveUpdateBaseUrl();
+  final trimmed = base.endsWith('/')
+      ? base.substring(0, base.length - 1)
+      : base;
+  return Uri.parse('$trimmed/$tag/$name');
 }
 
 Future<String> fileSha256(String path) {

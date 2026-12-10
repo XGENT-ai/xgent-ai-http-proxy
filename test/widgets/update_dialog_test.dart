@@ -4,9 +4,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/release_asset.dart';
+import 'package:fl_clash/common/update_manifest.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
@@ -22,9 +24,10 @@ import '../helpers/test_app.dart';
 import '../helpers/host_scaffold.dart';
 
 class _ReleaseAdapter implements HttpClientAdapter {
-  _ReleaseAdapter({required this.sums, required this.asset});
+  _ReleaseAdapter(this.manifest, this.signature, this.asset);
 
-  final String sums;
+  final List<int> manifest;
+  final List<int> signature;
   final ResponseBody Function() asset;
 
   @override
@@ -33,8 +36,12 @@ class _ReleaseAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (options.uri.path.endsWith('/${updateChecksumsName('v0.8.96')}')) {
-      return ResponseBody.fromString(sums, 200);
+    final path = options.uri.path;
+    if (path.endsWith('/stable/latest.json.sig')) {
+      return ResponseBody.fromBytes(signature, 200);
+    }
+    if (path.endsWith('/stable/latest.json')) {
+      return ResponseBody.fromBytes(manifest, 200);
     }
     return asset();
   }
@@ -63,6 +70,7 @@ String _bodyWith(String payload) =>
 
 Map<String, dynamic> release(String? body) => <String, dynamic>{
   'tag_name': 'v0.8.96',
+  'channel': 'stable',
   'body': body,
 };
 
@@ -175,14 +183,20 @@ void main() {
   });
 
   group('a build that updates itself', () {
-    const asset = 'FlClash-0.8.96-android-arm64.apk';
+    const asset = 'XGENT-HTTP-Proxy-0.8.96-android-arm64.apk';
+    const armv7Asset = 'XGENT-HTTP-Proxy-0.8.96-android-armv7.apk';
+    const updateBase = 'https://update.xgent.example/http-proxy/';
     final package = utf8.encode('package');
     final digest = sha256.convert(package).toString();
     late Directory home;
     late SelfUpdateAsset? Function() resolveAsset;
     late HttpClientAdapter adapter;
     late Future<bool> Function(Uri) launch;
-    late List<Uri> launched;
+    late String Function() previousBase;
+    late String Function() previousPublicKey;
+    final launched = <Uri>[];
+    late SimpleKeyPair keyPair;
+    late String publicKey;
 
     setUp(() async {
       home = await Directory.systemTemp.createTemp('self_update');
@@ -190,7 +204,9 @@ void main() {
       resolveAsset = resolveSelfUpdateAsset;
       adapter = request.releaseDio.httpClientAdapter;
       launch = launchReleasePage;
-      launched = [];
+      previousBase = resolveUpdateBaseUrl;
+      previousPublicKey = resolveUpdatePublicKeyBase64;
+      launched.clear();
       launchReleasePage = (uri) async {
         launched.add(uri);
         return true;
@@ -201,14 +217,48 @@ void main() {
         form: null,
         extension: 'apk',
       );
+      keyPair = await newSigningKeyPair();
+      publicKey = base64.encode((await keyPair.extractPublicKey()).bytes);
+      resolveUpdateBaseUrl = () => updateBase;
+      resolveUpdatePublicKeyBase64 = () => publicKey;
     });
 
     tearDown(() async {
       resolveSelfUpdateAsset = resolveAsset;
       request.releaseDio.httpClientAdapter = adapter;
       launchReleasePage = launch;
+      resolveUpdateBaseUrl = previousBase;
+      resolveUpdatePublicKeyBase64 = previousPublicKey;
       await home.delete(recursive: true);
     });
+
+    Map<String, Object?> manifestAsset(String name, {String? arch}) => {
+      'name': name,
+      'size': package.length,
+      'sha256': digest,
+      'os': 'android',
+      'arch': arch ?? 'arm64',
+      'form': null,
+    };
+
+    Future<({List<int> manifest, List<int> signature})> signedManifest(
+      List<Map<String, Object?>> artifacts,
+    ) async {
+      final manifest = utf8.encode(
+        jsonEncode({
+          'schema': 1,
+          'channel': 'stable',
+          'tag': 'v0.8.96',
+          'notes': '',
+          'artifacts': artifacts,
+        }),
+      );
+      return (
+        manifest: manifest,
+        // The library reads the .sig body as base64 text, as stage writes it.
+        signature: utf8.encode(await signManifestBytes(manifest, keyPair)),
+      );
+    }
 
     /// Downloading touches the disk and an isolate, which only make progress
     /// outside the fake-async zone.
@@ -236,9 +286,13 @@ void main() {
     }
 
     testWidgets('reports a file that fails its check', (tester) async {
+      final (:manifest, :signature) = await signedManifest([
+        manifestAsset(asset),
+      ]);
       request.releaseDio.httpClientAdapter = _ReleaseAdapter(
-        sums: '$digest  $asset\n',
-        asset: () => ResponseBody.fromBytes(utf8.encode('tampered'), 200),
+        manifest,
+        signature,
+        () => ResponseBody.fromBytes(utf8.encode('tampered'), 200),
       );
 
       final container = await startUpdate(tester);
@@ -259,12 +313,16 @@ void main() {
       await tapCancel(tester);
     });
 
-    testWidgets('opens the release page for a file the release lacks', (
+    testWidgets('opens the asset url for a file the release lacks', (
       tester,
     ) async {
+      final (:manifest, :signature) = await signedManifest([
+        manifestAsset(armv7Asset, arch: 'armv7'),
+      ]);
       request.releaseDio.httpClientAdapter = _ReleaseAdapter(
-        sums: '$digest  FlClash-0.8.96-android-armv7.apk\n',
-        asset: () => ResponseBody.fromBytes(package, 200),
+        manifest,
+        signature,
+        () => ResponseBody.fromBytes(package, 200),
       );
 
       final printed = <String>[];
@@ -278,7 +336,9 @@ void main() {
 
       expect(container.read(updateDownloadStateProvider), isNull);
       expect(launched, [
-        Uri.parse('https://github.com/$repository/releases/tag/v0.8.96'),
+        Uri.parse(
+          'https://update.xgent.example/http-proxy/v0.8.96/$asset',
+        ),
       ]);
       expect(
         printed,
@@ -294,9 +354,13 @@ void main() {
     testWidgets('downloads without blocking and waits to install', (
       tester,
     ) async {
+      final (:manifest, :signature) = await signedManifest([
+        manifestAsset(asset),
+      ]);
       request.releaseDio.httpClientAdapter = _ReleaseAdapter(
-        sums: '$digest  $asset\n',
-        asset: () => ResponseBody.fromBytes(package, 200),
+        manifest,
+        signature,
+        () => ResponseBody.fromBytes(package, 200),
       );
 
       final container = await startUpdate(tester);
@@ -323,9 +387,13 @@ void main() {
       final partial = '${home.path}/update/$asset';
       final body = StreamController<Uint8List>();
       addTearDown(body.close);
+      final (:manifest, :signature) = await signedManifest([
+        manifestAsset(asset),
+      ]);
       request.releaseDio.httpClientAdapter = _ReleaseAdapter(
-        sums: '$digest  $asset\n',
-        asset: () => ResponseBody(body.stream, 200),
+        manifest,
+        signature,
+        () => ResponseBody(body.stream, 200),
       );
 
       final container = await startUpdate(tester);

@@ -11,11 +11,18 @@ SHELL := /bin/bash
 ##> TAG=vX.Y.Z     package: release tag to name the build after
 ##> DEVICE=id      run: flutter device to run on
 ##> KIND=name      release-plan: pre (default) or stable
+##> COMMAND=name   release: keygen (default), stage or verify
+##> TAG=vX.Y.Z     release: tag the staged manifest serves
+##> CHANNEL=name   release: stable or pre
+##> KEY=path       release: update-signing.key stage signs with
+##> PUB=path       release: update-signing.pub verify checks against
+##> MANIFESTS=...  release: dist/manifest.json paths stage merges
 
 CARGO := env -u all_proxy -u ALL_PROXY CARGO_INCREMENTAL=0 cargo
 KIND ?= pre
 
 PACKAGE := dart tool/package.dart
+RELEASE := dart tool/release.dart
 PACKAGE_FLAGS = $(if $(ARCH),--arch $(ARCH)) $(if $(FORM),--targets $(FORM)) \
 	$(if $(filter 1,$(DRY)),--dry-run) $(if $(APP_ENV),--env $(APP_ENV)) $(if $(TAG),--tag $(TAG)) $(ARGS)
 COMMENT_FILES = $(or $(FILES),$(shell git diff HEAD --name-only --diff-filter=d; git ls-files --others --exclude-standard))
@@ -26,7 +33,7 @@ COMMENT_FILES = $(or $(FILES),$(shell git diff HEAD --name-only --diff-filter=d;
 	rust-check changelog-verify check \
 	core-check core-test \
 	package package-android package-windows package-macos package-linux package-dry manifest \
-	run release-plan clean clean-core
+	run release-plan release clean clean-core
 
 help: ## List every target and variable
 	@awk 'BEGIN { FS = ":.*## " } \
@@ -169,6 +176,12 @@ run: ## Run a safe mode debug build, the only kind allowed on a shared host; DEV
 
 release-plan: ## Print the next release tag and its notes without changing anything; KIND=pre|stable
 	bash tool/release.sh $(KIND) --dry-run
+
+release: ## Keygen the signing key, or stage/verify a publish tree; COMMAND=, TAG=, CHANNEL=, KEY=, PUB=, OUT=, MANIFESTS=, ARGS=
+	$(RELEASE) $(if $(COMMAND),$(COMMAND),keygen) $(if $(OUT),--out $(OUT)) \
+		$(if $(TAG),--tag $(TAG)) $(if $(CHANNEL),--channel $(CHANNEL)) \
+		$(if $(KEY),--key-file $(KEY)) $(if $(PUB),--pub-key-file $(PUB)) \
+		$(if $(MANIFESTS),--manifest $(MANIFESTS)) $(ARGS)
 
 ##@ Clean
 

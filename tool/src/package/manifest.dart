@@ -8,6 +8,10 @@ import 'package:path/path.dart' as p;
 import 'context.dart';
 import 'steps.dart';
 
+const productionBuildMode = 'production';
+
+const developmentBuildMode = 'development';
+
 const manifestName = 'manifest.json';
 
 class ManifestEntry {
@@ -93,7 +97,11 @@ String checksumsText(List<ManifestEntry> entries) {
   return entries.map((entry) => '${entry.sha256}  ${entry.name}\n').join();
 }
 
-String writeManifest(String directory, List<ManifestEntry> entries) {
+String writeManifest(
+  String directory,
+  List<ManifestEntry> entries, {
+  required String buildMode,
+}) {
   final lines = {for (final entry in entries) (entry.line, entry.version)};
   if (lines.length != 1) {
     throw PackageError(
@@ -106,6 +114,7 @@ String writeManifest(String directory, List<ManifestEntry> entries) {
   File(p.join(directory, manifestName)).writeAsStringSync(
     '${const JsonEncoder.withIndent('  ').convert({
       'checksums': checksums,
+      'buildMode': buildMode,
       'artifacts': [for (final entry in sorted) entry.toJson()],
     })}\n',
   );
@@ -113,13 +122,27 @@ String writeManifest(String directory, List<ManifestEntry> entries) {
 }
 
 List<ManifestEntry> readManifest(String directory) {
+  final json = manifestJson(directory);
+  return [
+    for (final entry in json['artifacts'] as List)
+      ManifestEntry.fromJson(entry as Map<String, dynamic>),
+  ];
+}
+
+Map<String, dynamic> manifestJson(String directory) {
   final json = jsonDecode(
     File(p.join(directory, manifestName)).readAsStringSync(),
   );
-  return [
-    for (final entry in (json as Map<String, dynamic>)['artifacts'] as List)
-      ManifestEntry.fromJson(entry as Map<String, dynamic>),
-  ];
+  return json as Map<String, dynamic>;
+}
+
+/// A manifest without the field predates the build modes, and staging one
+/// would publish a build nobody configured as production.
+String readManifestBuildMode(String directory) {
+  return switch (manifestJson(directory)['buildMode']) {
+    final String buildMode => buildMode,
+    _ => developmentBuildMode,
+  };
 }
 
 /// Gathers the artifacts of several runs, as CI's per-platform jobs leave
@@ -128,7 +151,14 @@ Future<String> mergeManifests(List<String> inputs, String output) async {
   Directory(output).createSync(recursive: true);
   final entries = <ManifestEntry>[];
   final names = <String>{};
+  var buildMode = '';
   for (final input in inputs) {
+    final mode = readManifestBuildMode(input);
+    if (buildMode.isEmpty) {
+      buildMode = mode;
+    } else if (buildMode != mode) {
+      throw const PackageError('the manifests disagree on buildMode');
+    }
     for (final entry in readManifest(input)) {
       if (!names.add(entry.name)) {
         throw PackageError('${entry.name} appears in more than one manifest');
@@ -144,5 +174,5 @@ Future<String> mergeManifests(List<String> inputs, String output) async {
       entries.add(entry);
     }
   }
-  return writeManifest(output, entries);
+  return writeManifest(output, entries, buildMode: buildMode);
 }
