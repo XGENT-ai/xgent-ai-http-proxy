@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.9.5+2026110401
 environment:
   sdk: '>=3.10.0 <4.0.0'
-  flutter: '>=3.50.0'
+  flutter: '>=3.50.1'
 
 hooks:
   user_defines:

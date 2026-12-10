@@ -8,8 +8,6 @@ import 'manifest.dart';
 import 'steps.dart';
 
 const siteScript = 'site/assets/app.js';
-const releaseNotesTemplate = '.github/release_template.md';
-const homebrewCaskTemplate = '.github/homebrew_cask_template.rb';
 
 typedef ReleaseLookup = ({String reader, String name});
 
@@ -40,37 +38,6 @@ List<String> siteAssetNames(String script, String version) {
   ];
 }
 
-List<String> releaseNotesAssetNames(String template, String version) {
-  return [
-    for (final match in RegExp(
-      r'releases/download/TAG/([^"]+)"',
-    ).allMatches(template))
-      _placeholderFree(
-        match[1]!.replaceAll('VERSION', version),
-        releaseNotesTemplate,
-      ),
-  ];
-}
-
-List<String> homebrewAssetNames(String cask, String version) {
-  final url = RegExp(
-    r'url "[^"]*/releases/download/v#\{version\}/([^"]+)"',
-  ).firstMatch(cask);
-  final arches = RegExp(
-    r'arch arm: "([^"]+)", intel: "([^"]+)"',
-  ).firstMatch(cask);
-  if (url == null || arches == null) {
-    throw const PackageError(
-      '$homebrewCaskTemplate has no release url or arch line',
-    );
-  }
-  final name = url[1]!.replaceAll('#{version}', version);
-  return [
-    for (final arch in [arches[1]!, arches[2]!])
-      _placeholderFree(name.replaceAll('#{arch}', arch), homebrewCaskTemplate),
-  ];
-}
-
 List<String> updaterAssetNames(String version) {
   final assets = {
     for (final abi in Abi.values) ?selfUpdateAssetFor(abi, replaceable: true),
@@ -93,13 +60,6 @@ List<ReleaseLookup> releaseLookups(String root, String version) {
   return [
     for (final name in siteAssetNames(read(siteScript), version))
       (reader: siteScript, name: name),
-    for (final name in releaseNotesAssetNames(
-      read(releaseNotesTemplate),
-      version,
-    ))
-      (reader: releaseNotesTemplate, name: name),
-    for (final name in homebrewAssetNames(read(homebrewCaskTemplate), version))
-      (reader: homebrewCaskTemplate, name: name),
     for (final name in [
       ...updaterAssetNames(version),
       releaseChecksumsName(version),

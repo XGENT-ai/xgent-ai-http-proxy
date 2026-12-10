@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:yaml/yaml.dart';
 
 import '../../tool/package.dart' as package;
 import '../../tool/src/package/context.dart';
@@ -16,23 +15,27 @@ const _version = '0.9.5';
 String _read(String relative) =>
     File(p.join(Directory.current.path, relative)).readAsStringSync();
 
-/// Packages every row of the release matrix in build.yaml the way CI does,
-/// with each file holding its own name, and merges them into [directory].
+/// The release matrix this repository ships, as one (os, arch) row per
+/// published installer line; android always builds its three ABIs.
+const _releaseMatrix = [
+  (os: ReleaseOs.android, arch: ReleaseArch.universal),
+  (os: ReleaseOs.windows, arch: ReleaseArch.amd64),
+  (os: ReleaseOs.windows, arch: ReleaseArch.arm64),
+  (os: ReleaseOs.linux, arch: ReleaseArch.amd64),
+  (os: ReleaseOs.linux, arch: ReleaseArch.arm64),
+  (os: ReleaseOs.macos, arch: ReleaseArch.amd64),
+  (os: ReleaseOs.macos, arch: ReleaseArch.arm64),
+];
+
+/// Packages every row of the release matrix the way the release does, with
+/// each file holding its own name, and merges them into [directory].
 Future<void> _writeRelease(String directory) async {
-  final workflow = loadYaml(_read('.github/workflows/build.yaml')) as YamlMap;
-  final rows =
-      (((workflow['jobs'] as YamlMap)['build'] as YamlMap)['strategy']
-              as YamlMap)['matrix']['include']
-          as YamlList;
   final entries = <ManifestEntry>[];
-  for (final row in rows.cast<YamlMap>()) {
-    final os = ReleaseOs.values.byName(row['platform'] as String);
+  for (final row in _releaseMatrix) {
     final context = PackageContext(
       root: Directory.current.path,
-      os: os,
-      arch: os == ReleaseOs.android
-          ? ReleaseArch.universal
-          : ReleaseArch.values.byName(row['arch'] as String),
+      os: row.os,
+      arch: row.arch,
       line: ReleaseLine.dev,
       version: _version,
       channel: 'stable',
@@ -41,7 +44,7 @@ Future<void> _writeRelease(String directory) async {
       description: '',
       outputDirectory: directory,
     );
-    for (final target in package.defaultTargets[os]!) {
+    for (final target in package.defaultTargets[row.os]!) {
       final plan = package.planTarget(
         context,
         target,
@@ -84,30 +87,6 @@ void main() {
     ]);
   });
 
-  test('reads every link of the release notes template', () {
-    final names = releaseNotesAssetNames(_read(releaseNotesTemplate), _version);
-
-    expect(names, hasLength(15));
-    expect(names.toSet(), hasLength(15));
-    expect(
-      names,
-      containsAll([
-        'FlClash-0.9.5-windows-arm64-setup.exe',
-        'FlClash-0.9.5-windows-arm64-portable.zip',
-        'FlClash-0.9.5-linux-arm64.AppImage',
-        'FlClash-0.9.5-linux-arm64.deb',
-        'FlClash-0.9.5-linux-arm64.rpm',
-      ]),
-    );
-  });
-
-  test('reads both disk images of the Homebrew cask', () {
-    expect(homebrewAssetNames(_read(homebrewCaskTemplate), _version), [
-      'FlClash-0.9.5-macos-arm64.dmg',
-      'FlClash-0.9.5-macos-amd64.dmg',
-    ]);
-  });
-
   test('lists each installer the updater downloads', () {
     expect(
       updaterAssetNames(_version),
@@ -127,13 +106,6 @@ void main() {
     expect(
       () => siteAssetNames(
         _read(siteScript).replaceFirst('macos-arm64.dmg', r'macos-${arch}.dmg'),
-        _version,
-      ),
-      throwsA(isA<PackageError>()),
-    );
-    expect(
-      () => homebrewAssetNames(
-        _read(homebrewCaskTemplate).replaceFirst('FlClash-', 'FlClash-LINE-'),
         _version,
       ),
       throwsA(isA<PackageError>()),
@@ -161,7 +133,6 @@ void main() {
       const missing = 'FlClash-0.9.5-windows-arm64-setup.exe, which is missing';
       expect(releaseContractFailures(Directory.current.path, temp.path), [
         '$siteScript looks for $missing',
-        '$releaseNotesTemplate looks for $missing',
         'in-app updater looks for $missing',
       ]);
     });

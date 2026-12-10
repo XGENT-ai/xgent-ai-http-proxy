@@ -20,10 +20,10 @@ int _compare(String a, String b) {
 void main() {
   test('release builds pin a Flutter whose Linux engine draws without '
       'glBlitFramebuffer in place', () {
-    final workflow =
-        loadYaml(File('.github/workflows/build.yaml').readAsStringSync())
-            as YamlMap;
-    final pinned = (workflow['env'] as YamlMap)['FLUTTER_VERSION'] as String;
+    final pubspec =
+        loadYaml(File('pubspec.yaml').readAsStringSync()) as YamlMap;
+    final pinned = ((pubspec['environment'] as YamlMap)['flutter'] as String)
+        .replaceFirst('>=', '');
 
     expect(
       _compare(pinned, '3.50.1'),
