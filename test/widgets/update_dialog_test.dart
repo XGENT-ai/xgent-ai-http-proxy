@@ -336,9 +336,7 @@ void main() {
 
       expect(container.read(updateDownloadStateProvider), isNull);
       expect(launched, [
-        Uri.parse(
-          'https://update.xgent.example/http-proxy/v0.8.96/$asset',
-        ),
+        Uri.parse('https://update.xgent.example/http-proxy/v0.8.96/$asset'),
       ]);
       expect(
         printed,

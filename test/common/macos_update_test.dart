@@ -156,7 +156,10 @@ void main() {
         ..[staged] = 'XGENTTEAM';
     });
 
-    Future<ProcessResult> fake(String executable, List<String> arguments) async {
+    Future<ProcessResult> fake(
+      String executable,
+      List<String> arguments,
+    ) async {
       calls.add([executable, ...arguments]);
       return switch ((executable, arguments.first)) {
         ('codesign', '--verify') => ProcessResult(0, verifyExitCode, '', ''),
@@ -172,7 +175,12 @@ void main() {
           'Executable=/x\nTeamIdentifier=${teams[arguments.last]}\n',
           '',
         ),
-        ('spctl', '--assess') => ProcessResult(0, spctlExitCode, '', 'rejected'),
+        ('spctl', '--assess') => ProcessResult(
+          0,
+          spctlExitCode,
+          '',
+          'rejected',
+        ),
         _ => throw StateError('unexpected $executable ${arguments.join(' ')}'),
       };
     }
@@ -199,13 +207,7 @@ void main() {
       expect(
         calls,
         contains(
-          equals([
-            'codesign',
-            '--verify',
-            '--deep',
-            '--strict',
-            staged,
-          ]),
+          equals(['codesign', '--verify', '--deep', '--strict', staged]),
         ),
       );
       expect(calls.where((call) => call.first == 'spctl'), isEmpty);

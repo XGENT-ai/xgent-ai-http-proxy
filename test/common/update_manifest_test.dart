@@ -205,7 +205,9 @@ void main() {
       'carries an empty body and no notesUrl when the manifest omits them',
       () {
         final manifest = UpdateManifest.parse(
-          _manifestBytes(artifacts: [_artifact(ReleaseOs.macos, ReleaseArch.arm64)]),
+          _manifestBytes(
+            artifacts: [_artifact(ReleaseOs.macos, ReleaseArch.arm64)],
+          ),
           channel: 'stable',
         );
 

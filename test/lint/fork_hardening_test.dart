@@ -58,8 +58,9 @@ void main() {
 
   test('the Dart identity constants name this fork, not upstream', () {
     final constant = File('lib/common/constant.dart').readAsStringSync();
-    final releaseAsset = File('lib/common/release_asset.dart')
-        .readAsStringSync();
+    final releaseAsset = File(
+      'lib/common/release_asset.dart',
+    ).readAsStringSync();
     final protocol = File('lib/common/protocol.dart').readAsStringSync();
 
     expect(constant, contains("appName = '$_appName'"));
@@ -94,12 +95,13 @@ void main() {
       'macos/Runner.xcodeproj/project.pbxproj',
     ).readAsStringSync();
     final plist = File('macos/Runner/Info.plist').readAsStringSync();
-    final dmg = File(
-      'macos/packaging/dmg/make_config.yaml',
-    ).readAsStringSync();
+    final dmg = File('macos/packaging/dmg/make_config.yaml').readAsStringSync();
 
     expect(xcconfig, contains('PRODUCT_NAME = "XGENT HTTP Proxy"'));
-    expect(xcconfig, contains('PRODUCT_BUNDLE_IDENTIFIER = ai.xgent.httpproxy'));
+    expect(
+      xcconfig,
+      contains('PRODUCT_BUNDLE_IDENTIFIER = ai.xgent.httpproxy'),
+    );
     expect('CFBundleDisplayName'.allMatches(pbxproj), hasLength(3));
     expect(
       pbxproj.contains('INFOPLIST_KEY_CFBundleDisplayName = "$_appName"'),
@@ -134,26 +136,29 @@ void main() {
     }
   });
 
-  test('the Android quick actions split trusted entries from the confirm entry', () {
-    final manifest = File(
-      'android/app/src/main/AndroidManifest.xml',
-    ).readAsStringSync();
+  test(
+    'the Android quick actions split trusted entries from the confirm entry',
+    () {
+      final manifest = File(
+        'android/app/src/main/AndroidManifest.xml',
+      ).readAsStringSync();
 
-    String? exported(String activity) => RegExp(
-      'android:name="$activity"[\\s\\S]*?android:exported="(\\w+)"',
-    ).firstMatch(manifest)?.group(1);
+      String? exported(String activity) => RegExp(
+        'android:name="$activity"[\\s\\S]*?android:exported="(\\w+)"',
+      ).firstMatch(manifest)?.group(1);
 
-    expect(exported('.QuickActionActivity'), 'false');
-    expect(exported('.QuickActionConfirmActivity'), 'true');
-    for (final action in ['START', 'STOP', 'TOGGLE']) {
-      expect(
-        manifest.contains('"\${applicationId}.action.$action"'),
-        isTrue,
-        reason: 'confirm entry must keep taking $action',
-      );
-    }
-    expect(manifest, contains('android:scheme="xgent"'));
-  });
+      expect(exported('.QuickActionActivity'), 'false');
+      expect(exported('.QuickActionConfirmActivity'), 'true');
+      for (final action in ['START', 'STOP', 'TOGGLE']) {
+        expect(
+          manifest.contains('"\${applicationId}.action.$action"'),
+          isTrue,
+          reason: 'confirm entry must keep taking $action',
+        );
+      }
+      expect(manifest, contains('android:scheme="xgent"'));
+    },
+  );
 
   test('Android keeps app data out of system backups', () {
     final manifest = File(

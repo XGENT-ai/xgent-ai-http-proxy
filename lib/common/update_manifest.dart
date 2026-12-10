@@ -72,10 +72,11 @@ Future<UpdateManifest?> fetchUpdateManifest({
   Uint8List publicKey;
   try {
     manifest = await _fetchBytes(client, '$base/$channel/latest.json');
-    signature = base64.decode(utf8.decode(await _fetchBytes(
-      client,
-      '$base/$channel/latest.json.sig',
-    )).trim());
+    signature = base64.decode(
+      utf8
+          .decode(await _fetchBytes(client, '$base/$channel/latest.json.sig'))
+          .trim(),
+    );
     publicKey = base64.decode(publicKeyBase64.trim());
   } on _ManifestMissing {
     return null;

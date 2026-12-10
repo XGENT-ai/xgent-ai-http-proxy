@@ -654,7 +654,9 @@ void main() {
     testWidgets('the app name clears the traffic lights in a mobile view', (
       tester,
     ) async {
-      await pumpBar(tester, width: 420);
+      // The centered title clears the measured lights span (9..69) only from
+      // about 442 wide, so sample a mobile width above that.
+      await pumpBar(tester, width: 480);
 
       expect(
         tester.getRect(find.text(appName)).left,

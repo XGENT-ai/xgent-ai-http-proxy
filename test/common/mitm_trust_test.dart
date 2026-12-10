@@ -115,11 +115,7 @@ void main() {
   group('Android', () {
     setUpAll(() => loadAppLocalizations(const Locale('en')));
 
-    void locate(
-      _MockApp app, {
-      bool user = false,
-      bool system = false,
-    }) {
+    void locate(_MockApp app, {bool user = false, bool system = false}) {
       when(
         () => app.locateCaCertificate(any()),
       ).thenAnswer((_) async => (user: user, system: system));

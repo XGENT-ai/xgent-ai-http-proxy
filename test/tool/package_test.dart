@@ -409,7 +409,9 @@ hooks:
         ReleaseArch.amd64,
         'deb',
       );
-      final checksums = writeManifest(dir, [entry], buildMode: productionBuildMode);
+      final checksums = writeManifest(dir, [
+        entry,
+      ], buildMode: productionBuildMode);
 
       expect(checksums, 'XGENT-HTTP-Proxy-0.9.4-SHA256SUMS');
       expect(
@@ -458,10 +460,15 @@ hooks:
         File(
           p.join(out, checksums),
         ).readAsLinesSync().map((l) => l.split('  ').last),
-        ['XGENT-HTTP-Proxy-0.9.4-linux-amd64.deb', 'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg'],
+        [
+          'XGENT-HTTP-Proxy-0.9.4-linux-amd64.deb',
+          'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg',
+        ],
       );
       expect(
-        File(p.join(out, 'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg')).existsSync(),
+        File(
+          p.join(out, 'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg'),
+        ).existsSync(),
         isTrue,
       );
     });

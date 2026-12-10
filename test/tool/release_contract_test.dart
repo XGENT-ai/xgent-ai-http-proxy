@@ -130,7 +130,8 @@ void main() {
         p.join(temp.path, 'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe'),
       ).deleteSync();
 
-      const missing = 'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe, which is missing';
+      const missing =
+          'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe, which is missing';
       expect(releaseContractFailures(Directory.current.path, temp.path), [
         '$siteScript looks for $missing',
         'in-app updater looks for $missing',

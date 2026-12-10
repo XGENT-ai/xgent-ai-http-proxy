@@ -224,10 +224,7 @@ class App extends AppIconSource {
       'locateCaCertificate',
       {'der': Uint8List.fromList(der)},
     );
-    return (
-      user: found?['user'] == true,
-      system: found?['system'] == true,
-    );
+    return (user: found?['user'] == true, system: found?['system'] == true);
   }
 
   /// Saves [der] to Downloads where Android no longer takes it from an app;

@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:fl_clash/common/app_localizations.dart';
+import 'package:fl_clash/common/app_update.dart';
 import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/l10n_labels.dart';
 import 'package:fl_clash/common/request.dart';
@@ -254,7 +254,16 @@ void main() {
     await tester.pump();
 
     expect(find.byType(AboutView), findsOneWidget);
-    expect(find.text('Telegram'), findsOneWidget);
+    final l10n = currentAppLocalizations;
+    expect(find.text(l10n.project), findsOneWidget);
+    expect(find.text(l10n.core), findsOneWidget);
+    expect(find.text('FlClash (chen08209)'), findsOneWidget);
+    expect(
+      find.text('git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy'),
+      findsOneWidget,
+    );
+    expect(find.text('github.com/chen08209/Clash.Meta'), findsOneWidget);
+    expect(find.text('github.com/chen08209/FlClash'), findsOneWidget);
     final hero = find.byWidgetPredicate(
       (widget) => widget.runtimeType.toString() == '_AboutHero',
     );
@@ -344,10 +353,18 @@ void main() {
     tester,
   ) async {
     final container = _containerFor(tester);
-    final originalAdapter = request.dio.httpClientAdapter;
-    addTearDown(() => request.dio.httpClientAdapter = originalAdapter);
+    final originalAdapter = request.releaseDio.httpClientAdapter;
+    addTearDown(() => request.releaseDio.httpClientAdapter = originalAdapter);
     final adapter = _PendingAdapter();
-    request.dio.httpClientAdapter = adapter;
+    request.releaseDio.httpClientAdapter = adapter;
+    final previousBase = resolveUpdateBaseUrl;
+    final previousPub = resolveUpdatePublicKeyBase64;
+    resolveUpdateBaseUrl = () => 'https://download.xgent.ai/http-proxy/';
+    resolveUpdatePublicKeyBase64 = () => 'a public key';
+    addTearDown(() {
+      resolveUpdateBaseUrl = previousBase;
+      resolveUpdatePublicKeyBase64 = previousPub;
+    });
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -358,23 +375,15 @@ void main() {
     await tester.pump();
     expect(tester.widget<LoadingBar>(find.byType(LoadingBar)).active, isFalse);
 
-    await tester.tap(find.text('Check for updates'));
+    await tester.tap(find.text('Check for updates').first);
     await tester.pump();
     expect(tester.widget<LoadingBar>(find.byType(LoadingBar)).active, isTrue);
 
-    await tester.tap(find.text('Check for updates'));
+    await tester.tap(find.text('Check for updates').first);
     await tester.pump(const Duration(milliseconds: 100));
     expect(adapter.requests, 1);
 
-    adapter.response.complete(
-      ResponseBody.fromString(
-        jsonEncode({'tag_name': 'v0.0.0'}),
-        200,
-        headers: {
-          Headers.contentTypeHeader: [Headers.jsonContentType],
-        },
-      ),
-    );
+    adapter.response.complete(ResponseBody.fromString('', 404));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();

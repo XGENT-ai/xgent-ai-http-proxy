@@ -102,10 +102,7 @@ void main() {
       ]);
 
       expect(
-        (result.stdout as String)
-            .trim()
-            .split(RegExp(r'[\s\\]+'))
-            .join(' '),
+        (result.stdout as String).trim().split(RegExp(r'[\s\\]+')).join(' '),
         'dart tool/release.dart stage --out publish --tag v1.2.3 '
         '--channel pre --key-file /keys/update-signing.key '
         '--manifest dist/manifest.json',

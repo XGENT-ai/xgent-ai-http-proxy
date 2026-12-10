@@ -251,7 +251,8 @@ void main() {
 
     test('normalizes the trailing slash before naming the manifest', () async {
       final paths = <String>[];
-      final client = Request()..releaseDio.httpClientAdapter = _PathRecorder(paths);
+      final client = Request()
+        ..releaseDio.httpClientAdapter = _PathRecorder(paths);
       _useUpdateSource('https://download.xgent.ai/http-proxy/', 'a key');
 
       expect(await client.checkForUpdate(UpdateChannel.stable), isNull);
@@ -272,12 +273,18 @@ void main() {
     test('refuses a signature that does not verify', () async {
       _useRealSockets();
       final temp = await _tempDir('request_signature');
-      final staged = await _stagedRelease(temp, route: (rq, path) async {
-        if (path == 'stable/latest.json.sig') {
-          return _serveBytes(rq, utf8.encode(base64.encode(List.filled(64, 0))));
-        }
-        return false;
-      });
+      final staged = await _stagedRelease(
+        temp,
+        route: (rq, path) async {
+          if (path == 'stable/latest.json.sig') {
+            return _serveBytes(
+              rq,
+              utf8.encode(base64.encode(List.filled(64, 0))),
+            );
+          }
+          return false;
+        },
+      );
       _useUpdateSource(staged.base, staged.publicKey);
 
       await expectLater(
@@ -301,10 +308,13 @@ void main() {
     test('refuses a signature redirect instead of following it', () async {
       _useRealSockets();
       final temp = await _tempDir('request_redirect');
-      final staged = await _stagedRelease(temp, route: (rq, path) async {
-        if (path == 'stable/latest.json.sig') return _redirect(rq, path);
-        return false;
-      });
+      final staged = await _stagedRelease(
+        temp,
+        route: (rq, path) async {
+          if (path == 'stable/latest.json.sig') return _redirect(rq, path);
+          return false;
+        },
+      );
       _useUpdateSource(staged.base, staged.publicKey);
 
       await expectLater(
@@ -323,10 +333,13 @@ void main() {
         extension: 'dmg',
       );
       final temp = await _tempDir('request_redirect');
-      final staged = await _stagedRelease(temp, route: (rq, path) async {
-        if (path == '$tag/$artifact') return _redirect(rq, path);
-        return false;
-      });
+      final staged = await _stagedRelease(
+        temp,
+        route: (rq, path) async {
+          if (path == '$tag/$artifact') return _redirect(rq, path);
+          return false;
+        },
+      );
       _useUpdateSource(staged.base, staged.publicKey);
       final update = p.join(temp.path, 'update');
       await Directory(update).create(recursive: true);
@@ -469,12 +482,15 @@ void main() {
         extension: 'dmg',
       );
       final temp = await _tempDir('request_tampered');
-      final staged = await _stagedRelease(temp, route: (rq, path) async {
-        if (path == '$tag/$artifact') {
-          return _serveBytes(rq, List.filled(4096, 8));
-        }
-        return false;
-      });
+      final staged = await _stagedRelease(
+        temp,
+        route: (rq, path) async {
+          if (path == '$tag/$artifact') {
+            return _serveBytes(rq, List.filled(4096, 8));
+          }
+          return false;
+        },
+      );
       _useUpdateSource(staged.base, staged.publicKey);
       final update = p.join(temp.path, 'update');
       await Directory(update).create(recursive: true);
