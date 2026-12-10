@@ -1894,6 +1894,15 @@ class AppLocalizationsEs extends AppLocalizations {
   String get quickActions => 'Acciones rápidas';
 
   @override
+  String get quickActionConfirmStart => '¿Iniciar el proxy?';
+
+  @override
+  String get quickActionConfirmStop => '¿Detener el proxy?';
+
+  @override
+  String get quickActionConfirmToggle => '¿Alternar el proxy?';
+
+  @override
   String get rulePresetBlockQuic => 'Bloquear QUIC';
 
   @override

@@ -15,6 +15,8 @@ const _notices = [
 
 const _appName = 'XGENT.ai HTTP Proxy';
 
+const _backupDomains = ['sharedpref', 'database', 'file', 'root', 'external'];
+
 void main() {
   test('the fork ships no GitHub workflows', () {
     expect(
@@ -130,6 +132,95 @@ void main() {
           .toList();
       expect(upstream, isEmpty, reason: file.path);
     }
+  });
+
+  test('the Android quick actions split trusted entries from the confirm entry', () {
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+
+    String? exported(String activity) => RegExp(
+      'android:name="$activity"[\\s\\S]*?android:exported="(\\w+)"',
+    ).firstMatch(manifest)?.group(1);
+
+    expect(exported('.QuickActionActivity'), 'false');
+    expect(exported('.QuickActionConfirmActivity'), 'true');
+    for (final action in ['START', 'STOP', 'TOGGLE']) {
+      expect(
+        manifest.contains('"\${applicationId}.action.$action"'),
+        isTrue,
+        reason: 'confirm entry must keep taking $action',
+      );
+    }
+    expect(manifest, contains('android:scheme="xgent"'));
+  });
+
+  test('Android keeps app data out of system backups', () {
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+
+    expect(manifest, contains('android:allowBackup="false"'));
+    expect(manifest, contains('android:fullBackupContent="false"'));
+    expect(
+      manifest,
+      contains('android:dataExtractionRules="@xml/data_extraction_rules"'),
+    );
+
+    final rules = File(
+      'android/app/src/main/res/xml/data_extraction_rules.xml',
+    ).readAsStringSync();
+    for (final section in ['cloud-backup', 'device-transfer']) {
+      final block = RegExp(
+        '<$section>[\\s\\S]*?</$section>',
+      ).firstMatch(rules)?.group(0);
+      expect(block, isNotNull, reason: section);
+      for (final domain in _backupDomains) {
+        expect(block!, contains('domain="$domain"'), reason: section);
+      }
+    }
+  });
+
+  test('the Android apk carries no root certificate paths', () {
+    final caStore = File(
+      'android/app/src/main/kotlin/com/follow/clash/SystemCaStore.kt',
+    ).readAsStringSync();
+    for (final member in [
+      'install',
+      'remove',
+      'hasRootAccess',
+      'rootAvailable',
+      'withScripts',
+      'runAsRoot',
+      'preferences',
+      'moduleEntries',
+    ]) {
+      expect(caStore, isNot(contains(RegExp('\\b$member\\b'))), reason: member);
+    }
+
+    final appPlugin = File(
+      'android/app/src/main/kotlin/com/follow/clash/plugins/AppPlugin.kt',
+    ).readAsStringSync();
+    for (final kase in [
+      'installCaCertificateWithRoot',
+      'removeCaCertificateWithRoot',
+      'hasRootAccess',
+    ]) {
+      expect(appPlugin, isNot(contains(kase)), reason: kase);
+    }
+    expect(
+      Directory('android/app/src/main/assets/mitm_ca').existsSync(),
+      isFalse,
+      reason: 'the Magisk module assets ship no more',
+    );
+
+    final providers = File('lib/providers/app.dart').readAsStringSync();
+    expect(providers, isNot(contains('hasRootAccess')));
+    expect(
+      providers,
+      contains('Future<bool> rootAccess(Ref ref) async => false'),
+      reason: 'the read contract stays constant false without a platform call',
+    );
   });
 
   test('the release version line starts the fork\'s own tag series', () {

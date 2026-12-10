@@ -90,17 +90,20 @@ final class PackageIconSourceProvider
 
 String _$packageIconSourceHash() => r'382b2ece75e0827f4f89f37861cc228cb7f5936c';
 
-/// Android: su is there and granted FlClash's last request.
+/// Android: the root certificate install was removed; consumers keep reading
+/// a constant false.
 
 @ProviderFor(rootAccess)
 final rootAccessProvider = RootAccessProvider._();
 
-/// Android: su is there and granted FlClash's last request.
+/// Android: the root certificate install was removed; consumers keep reading
+/// a constant false.
 
 final class RootAccessProvider
     extends $FunctionalProvider<AsyncValue<bool>, bool, FutureOr<bool>>
     with $FutureModifier<bool>, $FutureProvider<bool> {
-  /// Android: su is there and granted FlClash's last request.
+  /// Android: the root certificate install was removed; consumers keep reading
+  /// a constant false.
   RootAccessProvider._()
     : super(
         from: null,
@@ -126,7 +129,7 @@ final class RootAccessProvider
   }
 }
 
-String _$rootAccessHash() => r'59f43852dbede9ebe3301b885d63cd0a3961126d';
+String _$rootAccessHash() => r'ba2ec0dafb2c01bd6203cc1bd7ebbc66616ec435';
 
 @ProviderFor(AuthorizedTunEnable)
 final authorizedTunEnableProvider = AuthorizedTunEnableProvider._();

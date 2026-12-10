@@ -20,14 +20,10 @@ bool safeMode(Ref ref) => safeModeBuild;
 @Riverpod(keepAlive: true)
 AppIconSource? packageIconSource(Ref ref) => app ?? DesktopAppIconSource();
 
-/// Android: su is there and granted FlClash's last request.
+/// Android: the root certificate install was removed; consumers keep reading
+/// a constant false.
 @Riverpod(keepAlive: true)
-Future<bool> rootAccess(Ref ref) async {
-  if (!system.isAndroid || app == null) {
-    return false;
-  }
-  return app!.hasRootAccess();
-}
+Future<bool> rootAccess(Ref ref) async => false;
 
 @Riverpod(keepAlive: true)
 class AuthorizedTunEnable extends _$AuthorizedTunEnable

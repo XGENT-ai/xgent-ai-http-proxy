@@ -139,6 +139,9 @@ class App extends AppIconSource {
       'start': currentAppLocalizations.start,
       'stop': currentAppLocalizations.stop,
       'toggle': currentAppLocalizations.toggle,
+      'confirmStart': currentAppLocalizations.quickActionConfirmStart,
+      'confirmStop': currentAppLocalizations.quickActionConfirmStop,
+      'confirmToggle': currentAppLocalizations.quickActionConfirmToggle,
     });
   }
 
@@ -216,9 +219,7 @@ class App extends AppIconSource {
     return methodChannel.invokeMethod<bool>('openAppSettings');
   }
 
-  Future<({bool user, bool system, bool root})> locateCaCertificate(
-    List<int> der,
-  ) async {
+  Future<({bool user, bool system})> locateCaCertificate(List<int> der) async {
     final found = await methodChannel.invokeMapMethod<String, bool>(
       'locateCaCertificate',
       {'der': Uint8List.fromList(der)},
@@ -226,35 +227,7 @@ class App extends AppIconSource {
     return (
       user: found?['user'] == true,
       system: found?['system'] == true,
-      root: found?['root'] == true,
     );
-  }
-
-  /// Null when su was denied.
-  Future<MitmInstallOutcome?> installCaCertificateWithRoot(
-    List<int> der,
-  ) async {
-    final outcome = await methodChannel.invokeMethod<String>(
-      'installCaCertificateWithRoot',
-      {'der': Uint8List.fromList(der)},
-    );
-    return switch (outcome) {
-      'installed' => MitmInstallOutcome.installed,
-      'untilReboot' => MitmInstallOutcome.untilReboot,
-      _ => null,
-    };
-  }
-
-  Future<bool> hasRootAccess() async {
-    return await methodChannel.invokeMethod<bool>('hasRootAccess') ?? false;
-  }
-
-  Future<bool> removeCaCertificateWithRoot(List<int> der) async {
-    final removed = await methodChannel.invokeMethod<bool>(
-      'removeCaCertificateWithRoot',
-      {'der': Uint8List.fromList(der)},
-    );
-    return removed == true;
   }
 
   /// Saves [der] to Downloads where Android no longer takes it from an app;

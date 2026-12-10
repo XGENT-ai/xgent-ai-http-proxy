@@ -10,7 +10,6 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:path/path.dart';
 
 /// The name of the leaf the Core signs for a trust store to verify.
@@ -677,32 +676,15 @@ class AndroidMitmTrustStore implements MitmTrustStore {
     return MitmTrustCheck(
       found.user || found.system ? MitmTrust.ready : MitmTrust.notInstalled,
       systemStore: found.system,
-      rootAvailable: found.root,
     );
   }
 
-  /// Tries the system store with su first; a denied su falls back to the
-  /// user store.
+  /// Hands the CA to Android's certificate installer; a recent system saves it
+  /// to Downloads for the user to install from Settings.
   @override
   Future<MitmInstallOutcome> install(MitmCertificate ca) async {
-    final der = mitmCertificateDer(ca);
-    if ((await platform.locateCaCertificate(der)).root) {
-      final MitmInstallOutcome? outcome;
-      try {
-        outcome = await platform.installCaCertificateWithRoot(der);
-      } on PlatformException catch (error) {
-        commonPrint.log(
-          'Installing the MITM certificate with root failed: ${error.message}',
-          logLevel: LogLevel.warning,
-        );
-        throw MessageException(currentAppLocalizations.mitmSystemStoreFailed);
-      }
-      if (outcome != null) {
-        return outcome;
-      }
-    }
     final outcome = await platform.installCaCertificate(
-      der,
+      mitmCertificateDer(ca),
       name: ca.subject,
       fileName: mitmSavedFileName(ca),
     );
@@ -715,10 +697,8 @@ class AndroidMitmTrustStore implements MitmTrustStore {
   /// An app cannot remove a user certificate.
   @override
   Future<MitmRemoveOutcome> remove(MitmCertificate ca) async {
-    final der = mitmCertificateDer(ca);
-    final found = await platform.locateCaCertificate(der);
-    if (found.system &&
-        (!found.root || !await platform.removeCaCertificateWithRoot(der))) {
+    final found = await platform.locateCaCertificate(mitmCertificateDer(ca));
+    if (found.system) {
       return MitmRemoveOutcome.needsRoot;
     }
     return found.user ? MitmRemoveOutcome.userStore : MitmRemoveOutcome.removed;

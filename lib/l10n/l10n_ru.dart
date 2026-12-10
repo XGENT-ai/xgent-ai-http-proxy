@@ -1876,6 +1876,15 @@ class AppLocalizationsRu extends AppLocalizations {
   String get quickActions => 'Быстрые действия';
 
   @override
+  String get quickActionConfirmStart => 'Запустить прокси?';
+
+  @override
+  String get quickActionConfirmStop => 'Остановить прокси?';
+
+  @override
+  String get quickActionConfirmToggle => 'Переключить прокси?';
+
+  @override
   String get rulePresetBlockQuic => 'Блокировать QUIC';
 
   @override

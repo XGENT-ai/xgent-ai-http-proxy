@@ -1834,6 +1834,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get quickActions => '빠른 작업';
 
   @override
+  String get quickActionConfirmStart => '프록시를 시작할까요?';
+
+  @override
+  String get quickActionConfirmStop => '프록시를 중지할까요?';
+
+  @override
+  String get quickActionConfirmToggle => '프록시를 전환할까요?';
+
+  @override
   String get rulePresetBlockQuic => 'QUIC 차단';
 
   @override

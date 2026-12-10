@@ -3591,6 +3591,24 @@ abstract class AppLocalizations {
   /// **'Quick actions'**
   String get quickActions;
 
+  /// No description provided for @quickActionConfirmStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start the proxy?'**
+  String get quickActionConfirmStart;
+
+  /// No description provided for @quickActionConfirmStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the proxy?'**
+  String get quickActionConfirmStop;
+
+  /// No description provided for @quickActionConfirmToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle the proxy?'**
+  String get quickActionConfirmToggle;
+
   /// No description provided for @rulePresetBlockQuic.
   ///
   /// In en, this message translates to:

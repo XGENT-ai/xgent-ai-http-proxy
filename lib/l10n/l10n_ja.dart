@@ -1834,6 +1834,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get quickActions => 'クイック操作';
 
   @override
+  String get quickActionConfirmStart => 'プロキシを開始しますか？';
+
+  @override
+  String get quickActionConfirmStop => 'プロキシを停止しますか？';
+
+  @override
+  String get quickActionConfirmToggle => 'プロキシを切り替えますか？';
+
+  @override
   String get rulePresetBlockQuic => 'QUIC をブロック';
 
   @override

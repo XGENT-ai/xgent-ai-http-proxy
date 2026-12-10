@@ -36,6 +36,7 @@ import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.follow.clash.R
+import com.follow.clash.QuickActionConfirmActivity
 import com.follow.clash.SystemCaStore
 import com.follow.clash.common.Components
 import com.follow.clash.common.GlobalState
@@ -225,7 +226,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                         null,
                     )
                 } else {
-                    initShortcuts(labels)
+                    initShortcuts(labels, confirmLabels(call.arguments))
                     result.success(true)
                 }
             }
@@ -270,24 +271,6 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
             "locateCaCertificate" -> reply(result) {
                 SystemCaStore.locate(requireNotNull(call.argument<ByteArray>("der")))
-            }
-
-            "installCaCertificateWithRoot" -> reply(result) {
-                SystemCaStore.install(
-                    GlobalState.application,
-                    requireNotNull(call.argument<ByteArray>("der")),
-                )
-            }
-
-            "hasRootAccess" -> reply(result) {
-                SystemCaStore.hasRootAccess(GlobalState.application)
-            }
-
-            "removeCaCertificateWithRoot" -> reply(result) {
-                SystemCaStore.remove(
-                    GlobalState.application,
-                    requireNotNull(call.argument<ByteArray>("der")),
-                )
             }
 
             "installCaCertificate" -> reply(result) {
@@ -572,7 +555,31 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         }
     }
 
-    private fun initShortcuts(labels: Map<QuickAction, String>) {
+    // Missing or blank entries fall back to the confirm activity's own strings.
+    private fun confirmLabels(arguments: Any?): Map<QuickAction, String> {
+        val map = arguments as? Map<*, *> ?: return emptyMap()
+        return QuickAction.entries.associateWith { action ->
+            map["confirm${action.shortcutId.replaceFirstChar { it.uppercase() }}"] as? String
+                ?: ""
+        }
+    }
+
+    private fun initShortcuts(
+        labels: Map<QuickAction, String>,
+        confirmLabels: Map<QuickAction, String>,
+    ) {
+        // The exported confirm entry cannot run Dart, so its body copy is
+        // stashed here at registration time.
+        GlobalState.application
+            .getSharedPreferences(
+                QuickActionConfirmActivity.CONFIRM_PREFERENCES,
+                Context.MODE_PRIVATE,
+            ).edit()
+            .putString(
+                QuickActionConfirmActivity.CONFIRM_LABELS,
+                gson.toJson(confirmLabels.mapKeys { (action, _) -> action.shortcutId }),
+            )
+            .apply()
         val shortcuts = SHORTCUT_ORDER.mapIndexed { rank, action ->
             with(ShortcutInfoCompat.Builder(GlobalState.application, action.shortcutId)) {
                 setShortLabel(labels.getValue(action))

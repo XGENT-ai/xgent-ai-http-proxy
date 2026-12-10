@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- D8: every app data domain stays out of cloud backup and device transfer;
+     device changes go through the in-app backup/restore instead. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude
+            domain="sharedpref"
+            path="." />
+        <exclude
+            domain="database"
+            path="." />
+        <exclude
+            domain="file"
+            path="." />
+        <exclude
+            domain="root"
+            path="." />
+        <exclude
+            domain="external"
+            path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude
+            domain="sharedpref"
+            path="." />
+        <exclude
+            domain="database"
+            path="." />
+        <exclude
+            domain="file"
+            path="." />
+        <exclude
+            domain="root"
+            path="." />
+        <exclude
+            domain="external"
+            path="." />
+    </device-transfer>
+</data-extraction-rules>

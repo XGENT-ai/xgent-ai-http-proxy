@@ -1824,6 +1824,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quickActions => '快捷操作';
 
   @override
+  String get quickActionConfirmStart => '要启动代理吗？';
+
+  @override
+  String get quickActionConfirmStop => '要暂停代理吗？';
+
+  @override
+  String get quickActionConfirmToggle => '要切换代理吗？';
+
+  @override
   String get rulePresetBlockQuic => '屏蔽 QUIC';
 
   @override

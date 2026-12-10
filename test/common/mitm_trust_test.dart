@@ -119,11 +119,10 @@ void main() {
       _MockApp app, {
       bool user = false,
       bool system = false,
-      bool root = true,
     }) {
       when(
         () => app.locateCaCertificate(any()),
-      ).thenAnswer((_) async => (user: user, system: system, root: root));
+      ).thenAnswer((_) async => (user: user, system: system));
     }
 
     void stubUserInstall(_MockApp app, MitmInstallOutcome? outcome) {
@@ -138,7 +137,7 @@ void main() {
 
     test('an installer that does not open fails the install', () async {
       final app = _MockApp();
-      locate(app, root: false);
+      locate(app);
       stubUserInstall(app, null);
 
       await expectLater(
@@ -161,35 +160,12 @@ void main() {
 
       expect(check.trust, MitmTrust.ready);
       expect(check.systemStore, isTrue);
-      expect(check.rootAvailable, isTrue);
+      expect(check.rootAvailable, isFalse);
     });
 
-    test('su installs the CA before the user store is offered', () async {
+    test('the installer outcome is passed through', () async {
       final app = _MockApp();
       locate(app);
-      when(
-        () => app.installCaCertificateWithRoot(any()),
-      ).thenAnswer((_) async => MitmInstallOutcome.installed);
-
-      expect(
-        await AndroidMitmTrustStore(app).install(_ca),
-        MitmInstallOutcome.installed,
-      );
-      verifyNever(
-        () => app.installCaCertificate(
-          any(),
-          name: any(named: 'name'),
-          fileName: any(named: 'fileName'),
-        ),
-      );
-    });
-
-    test('a denied su falls back to the user store', () async {
-      final app = _MockApp();
-      locate(app);
-      when(
-        () => app.installCaCertificateWithRoot(any()),
-      ).thenAnswer((_) async => null);
       stubUserInstall(app, MitmInstallOutcome.saved);
 
       expect(
@@ -198,26 +174,9 @@ void main() {
       );
     });
 
-    test('su takes the CA out of the system store', () async {
-      final app = _MockApp();
-      locate(app, system: true);
-      when(
-        () => app.removeCaCertificateWithRoot(any()),
-      ).thenAnswer((_) async => true);
-
-      expect(
-        await AndroidMitmTrustStore(app).remove(_ca),
-        MitmRemoveOutcome.removed,
-      );
-      verify(() => app.removeCaCertificateWithRoot(any())).called(1);
-    });
-
     test('a CA also in the user store is left for the user', () async {
       final app = _MockApp();
-      locate(app, user: true, system: true);
-      when(
-        () => app.removeCaCertificateWithRoot(any()),
-      ).thenAnswer((_) async => true);
+      locate(app, user: true);
 
       expect(
         await AndroidMitmTrustStore(app).remove(_ca),
@@ -225,12 +184,9 @@ void main() {
       );
     });
 
-    test('a system CA without su is left for the root manager', () async {
+    test('a system CA cannot be removed by the app', () async {
       final app = _MockApp();
       locate(app, system: true);
-      when(
-        () => app.removeCaCertificateWithRoot(any()),
-      ).thenAnswer((_) async => false);
 
       expect(
         await AndroidMitmTrustStore(app).remove(_ca),
