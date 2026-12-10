@@ -849,20 +849,80 @@ where
 {
     ensure_core_sha256_configured()?;
 
-    let (_, server) = warp::serve(routes())
-        .try_bind_with_graceful_shutdown(([127, 0, 0, 1], LISTEN_PORT), shutdown)
-        .map_err(|error| anyhow::anyhow!("bind helper server: {error}"))?;
+    let listener =
+        tokio::net::TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], LISTEN_PORT)))
+            .await
+            .map_err(|error| anyhow::anyhow!("bind helper server: {error}"))?;
     on_started()?;
-    server.await;
+    warp::serve(routes())
+        .incoming(listener)
+        .graceful(shutdown)
+        .run()
+        .await;
     release_managed_core_on_shutdown();
 
     Ok(())
 }
 
+#[cfg(any(
+    target_os = "linux",
+    test,
+    all(feature = "windows-service", target_os = "windows")
+))]
+pub(super) async fn serve_incoming_with_graceful_shutdown<F, I, T, E>(
+    filter: F,
+    incoming: I,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) where
+    F: Filter<Error = Infallible> + Clone + Send + Sync + 'static,
+    F::Extract: Reply,
+    I: tokio_stream::Stream<Item = Result<T, E>> + Send + 'static,
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static,
+    E: std::fmt::Display,
+{
+    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::server::conn::auto::Builder as HttpServerBuilder;
+    use hyper_util::server::graceful::GracefulShutdown;
+    use hyper_util::service::TowerToHyperService;
+
+    let graceful = GracefulShutdown::new();
+    let mut incoming = std::pin::pin!(incoming);
+    let mut shutdown = std::pin::pin!(shutdown);
+    loop {
+        let connection = tokio::select! {
+            _ = &mut shutdown => break,
+            connection = std::future::poll_fn(|cx| incoming.as_mut().poll_next(cx)) => connection,
+        };
+        match connection {
+            Some(Ok(stream)) => {
+                let service = TowerToHyperService::new(warp::service(filter.clone()));
+                let watcher = graceful.watcher();
+                tokio::spawn(async move {
+                    let mut server = HttpServerBuilder::new(TokioExecutor::new());
+                    server.http1().pipeline_flush(false);
+                    if let Err(error) = watcher
+                        .watch(server.serve_connection_with_upgrades(TokioIo::new(stream), service))
+                        .await
+                    {
+                        log_message(format!("helper server connection error: {error}"));
+                    }
+                });
+            }
+            Some(Err(error)) => {
+                log_message(format!("helper server accept error: {error}"));
+            }
+            None => break,
+        }
+    }
+    graceful.shutdown().await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use http_body_util::BodyExt;
     use std::io::Write;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     static PROCESS_STATE: Mutex<()> = Mutex::new(());
 
@@ -952,9 +1012,10 @@ mod tests {
             PROTOCOL_VERSION
         );
         assert_eq!(
-            warp::hyper::body::to_bytes(response.into_body())
+            BodyExt::collect(response.into_body())
                 .await
-                .unwrap(),
+                .unwrap()
+                .to_bytes(),
             "FlClashHelperService.exe"
         );
     }
@@ -969,9 +1030,10 @@ mod tests {
             PROTOCOL_VERSION
         );
         assert_eq!(
-            warp::hyper::body::to_bytes(response.into_body())
+            BodyExt::collect(response.into_body())
                 .await
-                .unwrap(),
+                .unwrap()
+                .to_bytes(),
             "Core executable SHA256 mismatch"
         );
     }
@@ -1074,9 +1136,10 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         let body: serde_json::Value = serde_json::from_slice(
-            &warp::hyper::body::to_bytes(response.into_body())
+            &BodyExt::collect(response.into_body())
                 .await
-                .unwrap(),
+                .unwrap()
+                .to_bytes(),
         )
         .unwrap();
         assert_eq!(body["code"], "processLaunchFailed");
@@ -1088,9 +1151,10 @@ mod tests {
         let response = launch_failure_response(&Error::other("spawn refused"));
 
         let body: serde_json::Value = serde_json::from_slice(
-            &warp::hyper::body::to_bytes(response.into_body())
+            &BodyExt::collect(response.into_body())
                 .await
-                .unwrap(),
+                .unwrap()
+                .to_bytes(),
         )
         .unwrap();
         assert_eq!(body["message"], "spawn refused");
@@ -1135,9 +1199,10 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert!(lock_surviving_poison(&MANAGED_CORE).is_none());
         let body: serde_json::Value = serde_json::from_slice(
-            &warp::hyper::body::to_bytes(response.into_body())
+            &BodyExt::collect(response.into_body())
                 .await
-                .unwrap(),
+                .unwrap()
+                .to_bytes(),
         )
         .unwrap();
         assert_eq!(body["code"], "coreVerificationFailed");
@@ -1470,6 +1535,54 @@ mod tests {
                 .await;
             assert_eq!(response.status(), StatusCode::LENGTH_REQUIRED);
         }
+    }
+
+    #[tokio::test]
+    async fn serve_incoming_answers_requests_and_drains_on_shutdown() {
+        struct AcceptStream(tokio::net::TcpListener);
+
+        impl tokio_stream::Stream for AcceptStream {
+            type Item = std::io::Result<tokio::net::TcpStream>;
+
+            fn poll_next(
+                self: std::pin::Pin<&mut Self>,
+                cx: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Self::Item>> {
+                self.0
+                    .poll_accept(cx)
+                    .map(|result| Some(result.map(|(stream, _)| stream)))
+            }
+        }
+
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let (send_shutdown, shutdown) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(serve_incoming_with_graceful_shutdown(
+            routes(),
+            AcceptStream(listener),
+            async move {
+                let _ = shutdown.await;
+            },
+        ));
+
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        client
+            .write_all(b"GET /logs HTTP/1.1\r\nhost: 127.0.0.1\r\nconnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut raw = Vec::new();
+        client.read_to_end(&mut raw).await.unwrap();
+        let response = String::from_utf8(raw).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains("content-type: text/plain"), "{response}");
+
+        let _ = send_shutdown.send(());
+        tokio::time::timeout(Duration::from_secs(10), server)
+            .await
+            .expect("helper server drained before the shutdown timeout")
+            .unwrap();
     }
 
     #[cfg(not(target_os = "linux"))]
