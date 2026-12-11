@@ -39,7 +39,10 @@ Future<String> developerIdIdentity() async {
   return identities.single;
 }
 
-final _identityPattern = RegExp(r'^\s*\d+\)\s+[0-9A-F]{40}\s+"([^"]*)"');
+final _identityPattern = RegExp(
+  r'^\s*\d+\)\s+[0-9A-F]{40}\s+"([^"]*)"',
+  multiLine: true,
+);
 
 /// appdmg writes the window layout into `.DS_Store` itself, so packaging
 /// never drives Finder.
@@ -75,10 +78,41 @@ TargetPlan planDmg(PackageContext context) {
           if (previous.existsSync()) previous.deleteSync();
         },
       ),
+      if (context.release) ...[
+        Task('timestamp-sign the copied .app for notarization', () async {
+          final identity = await developerIdIdentity();
+          final copiedApp = Directory(
+            stage,
+          ).listSync().where((entity) => entity.path.endsWith('.app')).single;
+          // Go builds FlClashCore unsigned and the runner executable comes
+          // out without a secure timestamp, so notarization rejects both.
+          await Command('codesign', [
+            '--force',
+            '--timestamp',
+            '--options',
+            'runtime',
+            '--sign',
+            identity,
+            p.join(copiedApp.path, 'Contents', 'MacOS', 'FlClashCore'),
+          ]).run(verbose: false);
+          await Command('codesign', [
+            '--force',
+            '--timestamp',
+            '--options',
+            'runtime',
+            '--entitlements',
+            'macos/Runner/Release.entitlements',
+            '--sign',
+            identity,
+            copiedApp.path,
+          ]).run(verbose: false);
+        }),
+      ],
       Command('appdmg', [spec, output]),
       if (context.release) ...[
         Task('sign $name with the Developer ID identity', () async {
           await Command('codesign', [
+            '--timestamp',
             '--sign',
             await developerIdIdentity(),
             output,
