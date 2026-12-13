@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/images/icon.png" alt="XGENT.ai HTTP Proxy" width="88">
+<img src="assets/images/xgent-app-icon.png" alt="XGENT.ai HTTP Proxy" width="88">
 
 # XGENT.ai HTTP Proxy
 
@@ -9,7 +9,7 @@
 
 [English](README.md) · **简体中文**
 
-[源码仓库](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy) · [下载](#下载) · [从源码构建](#从源码构建)
+[源码仓库](https://github.com/XGENT-ai/xgent-ai-http-proxy) · [下载](#下载) · [从源码构建](#从源码构建)
 
 </div>
 
@@ -34,15 +34,8 @@
 
 ## 下载
 
-安装包发布在自托管更新源 [download.xgent.ai/http-proxy](https://download.xgent.ai/http-proxy/)。应用从该源检查更新；
-每个发布是一份签名清单与它点名的安装包。
-
-| 平台 | 安装包 | 说明 |
-| --- | --- | --- |
-| Windows 10 及以上 | 安装器（`.exe`）或便携 `.zip`，x64 与 ARM64 | ARM 笔记本选 ARM64。 |
-| macOS 12 及以上 | Apple Silicon 与 Intel 的 DMG，已签名并公证 | 更新在应用内安装。 |
-| Linux | `.deb`、`.rpm` 与 AppImage，x64 与 ARM64 | 托盘图标见下方说明。 |
-| Android | 可从源码构建；安装包计划后续发布 | |
+本期发布面向 macOS。自托管更新源为 [download.xgent.ai/http-proxy](https://download.xgent.ai/http-proxy/)；
+每个发布包含一份签名清单与其中列出的安装包。
 
 **macOS 首次启动**
 
@@ -88,13 +81,13 @@ adb shell am start -a ai.xgent.httpproxy.action.TOGGLE
 除外（任何主机都可构建）。
 
 ```bash
-git clone --recursive https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy.git
+git clone --recursive https://github.com/XGENT-ai/xgent-ai-http-proxy.git
 cd xgent-ai-http-proxy
 flutter pub get
-dart run tool/package.dart macos   # 或 windows、linux、android
+dart tool/package.dart macos --out build/dev-packages   # 也可在支持的主机上构建 windows、linux、android
 ```
 
-产物在 `dist/`。Go 内核与 Rust 库在 Flutter 构建过程中一并编译。
+开发包写入 `--out` 明确指定的目录，不放在 `dist/`。Go 内核与 Rust 库在 Flutter 构建过程中一并编译。
 
 | 平台 | 额外需要 |
 | --- | --- |
@@ -103,15 +96,36 @@ dart run tool/package.dart macos   # 或 windows、linux、android
 | macOS | Xcode 与 Node.js。脚本会用 npm 安装 `appdmg`。发布构建会对 DMG 签名并公证。 |
 | Linux | Debian 或 Ubuntu。脚本用 apt 安装构建依赖并下载 `appimagetool`。 |
 
-其余选项（如 `--targets` 只构建部分格式、`--dry-run` 列出将写入的文件）见
-`dart run tool/package.dart --help`。
+其余选项（如 `--targets` 或 `--dry-run`）见 `dart tool/package.dart --help`。
+
+## 准备 macOS 发布包
+
+在装有 Developer ID Application 证书并配置了 `notarytool` 钥匙串 profile 的 Mac 上操作。首次发布前，
+用 `dart tool/release.dart keygen --out "$SIGNING_DIR"` 在仓库外的受控目录生成更新签名密钥对。后续更新沿用
+同一密钥对；私钥不入库，也不放进发布树。
+
+设置 `SIGNING_DIR`，选用与包版本匹配的标签，然后运行：
+
+```bash
+TAG=v1.0.0
+NOTARY_PROFILE=xgent-notary
+dart tool/package.dart macos --release --tag "$TAG" --env stable --notary-profile "$NOTARY_PROFILE" \
+  --update-base-url https://download.xgent.ai/http-proxy/ \
+  --update-pub-key "$SIGNING_DIR/update-signing.pub"
+dart tool/release.dart stage --tag "$TAG" --channel stable --manifest dist/manifest.json \
+  --key-file "$SIGNING_DIR/update-signing.key" --out dist/publish
+dart tool/release.dart verify --publish-dir dist/publish --pub-key-file "$SIGNING_DIR/update-signing.pub"
+```
+
+打包工具先对 DMG 签名并公证，附加公证票据后才计算哈希。校验和 macOS 真机验收通过后，只发布
+`dist/publish/` 中已校验的内容，并保留目录结构。开发包仅用于本地测试，不得上传；`stage` 会拒绝开发包清单。
 
 ## 来源与许可
 
 本项目是 chen08209 的 [FlClash](https://github.com/chen08209/FlClash) 的 fork，遵循
 [GPL-3.0 许可证](LICENSE)；内核以 [chen08209/Clash.Meta](https://github.com/chen08209/Clash.Meta)
 （MetaCubeX/mihomo 的 fork）交付，同为 GPL-3.0。本 fork 延续 GPL-3.0 并在
-[git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy) 公开源码。打包的
+[github.com/XGENT-ai/xgent-ai-http-proxy](https://github.com/XGENT-ai/xgent-ai-http-proxy) 公开源码。打包的
 第三方素材清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-缺陷与功能请求请到[源码仓库](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy)提出。
+缺陷与功能请求请到[源码仓库](https://github.com/XGENT-ai/xgent-ai-http-proxy)提出。

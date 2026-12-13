@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/images/icon.png" alt="XGENT.ai HTTP Proxy" width="88">
+<img src="assets/images/xgent-app-icon.png" alt="XGENT.ai HTTP Proxy" width="88">
 
 # XGENT.ai HTTP Proxy
 
@@ -9,7 +9,7 @@ A multi-platform proxy client based on mihomo (Clash.Meta), forked from
 
 **English** · [简体中文](README_zh_CN.md)
 
-[Source](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy) · [Download](#download) · [Build from source](#build-from-source)
+[Source](https://github.com/XGENT-ai/xgent-ai-http-proxy) · [Download](#download) · [Build from source](#build-from-source)
 
 </div>
 
@@ -37,16 +37,9 @@ A multi-platform proxy client based on mihomo (Clash.Meta), forked from
 
 ## Download
 
-Installers are published on the self-hosted update source at
-[download.xgent.ai/http-proxy](https://download.xgent.ai/http-proxy/). The app checks that source for updates; each
-release is a signed manifest plus the packages it names.
-
-| Platform | Packages | Notes |
-| --- | --- | --- |
-| Windows 10 and later | Installer (`.exe`) or portable `.zip`, for x64 and ARM64 | Pick ARM64 on Snapdragon and other ARM laptops. |
-| macOS 12 and later | DMG for Apple Silicon and Intel, signed and notarized | Updates install from inside the app. |
-| Linux | `.deb`, `.rpm` and AppImage, for x64 and ARM64 | See the tray note below. |
-| Android | Builds from source; packages are planned for a later release | |
+This release targets macOS. The self-hosted update source is
+[download.xgent.ai/http-proxy](https://download.xgent.ai/http-proxy/); each release consists of a signed manifest and the
+packages it names.
 
 **macOS first launch**
 
@@ -94,13 +87,14 @@ You need [Flutter](https://docs.flutter.dev/get-started/install) 3.50 (release b
 host, except Android, which builds anywhere.
 
 ```bash
-git clone --recursive https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy.git
+git clone --recursive https://github.com/XGENT-ai/xgent-ai-http-proxy.git
 cd xgent-ai-http-proxy
 flutter pub get
-dart run tool/package.dart macos   # or windows, linux, android
+dart tool/package.dart macos --out build/dev-packages   # or windows, linux, android on a supported host
 ```
 
-Packages land in `dist/`. The Go core and the Rust libraries are compiled as part of the Flutter build.
+Development packages go to the explicit `--out` directory, outside `dist/`. The Go core and the Rust libraries
+are compiled as part of the Flutter build.
 
 | Platform | Also needed |
 | --- | --- |
@@ -109,8 +103,31 @@ Packages land in `dist/`. The Go core and the Rust libraries are compiled as par
 | macOS | Xcode and Node.js. The script installs `appdmg` through npm. Release builds sign and notarize the DMG. |
 | Linux | Debian or Ubuntu. The script installs the build packages with apt and downloads `appimagetool`. |
 
-Run `dart run tool/package.dart --help` for the remaining options, such as `--targets` to build only some package
-formats or `--dry-run` to list the files a run would write.
+Run `dart tool/package.dart --help` for options such as `--targets` or `--dry-run`.
+
+## Prepare a macOS release
+
+Use a Mac with a Developer ID Application identity and a configured `notarytool` keychain profile. For the first
+release, generate the update-signing key pair with `dart tool/release.dart keygen --out "$SIGNING_DIR"`, where
+`SIGNING_DIR` is a controlled directory outside the repository. Reuse the same pair for subsequent updates. Keep the
+private key out of the repository and the publish tree.
+
+With `SIGNING_DIR` set and the tag matching the package version:
+
+```bash
+TAG=v1.0.0
+NOTARY_PROFILE=xgent-notary
+dart tool/package.dart macos --release --tag "$TAG" --env stable --notary-profile "$NOTARY_PROFILE" \
+  --update-base-url https://download.xgent.ai/http-proxy/ \
+  --update-pub-key "$SIGNING_DIR/update-signing.pub"
+dart tool/release.dart stage --tag "$TAG" --channel stable --manifest dist/manifest.json \
+  --key-file "$SIGNING_DIR/update-signing.key" --out dist/publish
+dart tool/release.dart verify --publish-dir dist/publish --pub-key-file "$SIGNING_DIR/update-signing.pub"
+```
+
+Packaging signs and notarizes the DMG, then staples the ticket before hashing it. After verification and the macOS
+acceptance check, publish only the verified tree under `dist/publish/`, preserving its paths. Never upload a development
+output directory: those packages are for local testing, and `stage` rejects them.
 
 ## Provenance and license
 
@@ -118,7 +135,7 @@ This project is a fork of [FlClash](https://github.com/chen08209/FlClash) by che
 [GPL-3.0 license](LICENSE); the mihomo core ships as the
 [chen08209/Clash.Meta](https://github.com/chen08209/Clash.Meta) fork of MetaCubeX/mihomo, also GPL-3.0. This fork
 keeps FlClash's code under GPL-3.0 and publishes its sources on
-[git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy). Bundled third-party
+[github.com/XGENT-ai/xgent-ai-http-proxy](https://github.com/XGENT-ai/xgent-ai-http-proxy). Bundled third-party
 material is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Bugs and feature requests go to the [source repository](https://git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy).
+Bugs and feature requests go to the [source repository](https://github.com/XGENT-ai/xgent-ai-http-proxy).

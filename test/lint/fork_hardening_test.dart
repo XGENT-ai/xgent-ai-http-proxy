@@ -64,7 +64,10 @@ void main() {
     final protocol = File('lib/common/protocol.dart').readAsStringSync();
 
     expect(constant, contains("appName = '$_appName'"));
-    expect(constant, contains("sourceRepositoryUrl = 'https://git.wsjn.hk/"));
+    expect(
+      constant,
+      contains("sourceRepositoryUrl = 'https://github.com/XGENT-ai/"),
+    );
     expect(constant, isNot(contains("repository = 'chen08209/FlClash'")));
     expect(releaseAsset, contains("releaseFilePrefix = 'XGENT-HTTP-Proxy'"));
     expect(protocol, contains("['clash', 'clashmeta', 'xgent']"));
@@ -97,7 +100,7 @@ void main() {
     final plist = File('macos/Runner/Info.plist').readAsStringSync();
     final dmg = File('macos/packaging/dmg/make_config.yaml').readAsStringSync();
 
-    expect(xcconfig, contains('PRODUCT_NAME = "XGENT HTTP Proxy"'));
+    expect(xcconfig.split('\n'), contains('PRODUCT_NAME = XGENT HTTP Proxy'));
     expect(
       xcconfig,
       contains('PRODUCT_BUNDLE_IDENTIFIER = ai.xgent.httpproxy'),

@@ -259,7 +259,17 @@ void main() {
     expect(find.text(l10n.core), findsOneWidget);
     expect(find.text('FlClash (chen08209)'), findsOneWidget);
     expect(
-      find.text('git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy'),
+      find.text('github.com/XGENT-ai/xgent-ai-http-proxy'),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName ==
+                'assets/images/xgent-app-icon.png',
+      ),
       findsOneWidget,
     );
     expect(find.text('github.com/chen08209/Clash.Meta'), findsOneWidget);

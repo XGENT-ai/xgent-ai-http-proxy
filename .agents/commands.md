@@ -14,18 +14,18 @@ Update submodules first. The ClashMeta Go core lives in `core/Clash.Meta/`, the 
 git submodule update --init --recursive
 ```
 
-Full package build, including Go core, Flutter, and packaging, runs through `tool/package.dart` (`make package`,
-`make package-android`, with `ARCH=`, `FORM=` and `DRY=1`). Run it with `dart`, not `dart run`, which first runs
-every build hook for the host:
+Full package build, including the Go core, Flutter, and native packaging, runs through `tool/package.dart`. Run it
+with `dart`, not `dart run`, which first runs every build hook for the host:
 
 ```bash
-dart tool/package.dart                     # this host: dmg, exe + zip, or deb + AppImage + rpm
-dart tool/package.dart android             # every ABI; --arch arm64 for one
-dart tool/package.dart linux --dry-run --arch arm64   # names and steps only, any platform
+dart tool/package.dart --out build/dev-packages      # this host
+dart tool/package.dart android --out build/dev-apks  # every ABI; --arch arm64 for one
+dart tool/package.dart linux --dry-run --arch arm64  # names and steps only, any platform
 ```
 
-Artifacts land in `dist/` as `FlClash-<version>-<os>-<arch>[-<form>].<ext>`, with `manifest.json` and
-`FlClash-<version>-SHA256SUMS`; see Packaging in `architecture.md`.
+Development packages require an explicit output directory outside `dist/`. Production packages default to `dist/`.
+Output names are `XGENT-HTTP-Proxy-<version>-<os>-<arch>[-<form>].<ext>`, with `manifest.json` and
+`XGENT-HTTP-Proxy-<version>-SHA256SUMS`; see Packaging in `architecture.md`.
 
 The desktop Go core and the Rust helper build automatically: Flutter runs
 `plugins/setup/hook/build.dart` on every `flutter build` and `flutter test`,
@@ -302,10 +302,8 @@ The changelog is derived from Conventional Commits by `tool/changelog.dart` and 
 `CHANGELOG.md` for readers and `changelog.json` for the renderers. See `.agents/rules.md` for the `Changelog:` trailers
 that decide the wording.
 
-The app ships no changelog of its own. `render release` appends the released version as JSON inside an HTML comment
-(`<!-- flclash:changelog:json … -->`), so the release body GitHub already returns to `checkForUpdate` carries the
-notes shown in the update dialog. `parseReleaseChangelog` reads that block and falls back to the English
-bullets when a release predates it.
+The app gets release notes from the signed update manifest. `render release` can prepare the text for
+`tool/release.dart stage --notes`; its structured changelog block lets the update dialog show localized entries.
 
 ```bash
 dart run tool/changelog.dart verify                  # what CI checks
@@ -315,47 +313,8 @@ dart run tool/changelog.dart markdown                # CHANGELOG.md from changel
 dart run tool/changelog.dart render release --out release.md
 ```
 
-Releasing a stable version, in order:
-
-```bash
-tool/bump_version.sh major
-dart run tool/changelog.dart release --version 0.8.96
-# edit changelog.json, then:
-dart run tool/changelog.dart markdown
-dart run tool/changelog.dart verify
-git commit -am "chore(release): v0.8.96"
-git tag v0.8.96
-git push origin main && git push origin v0.8.96
-```
-
-The tag decides the version, not a commit. A release tag is `vX.Y.Z`, `vX.Y.Z-pre.N`, or `vX.Y.Z-pre.N+M`, where `+M`
-rebuilds prerelease N after a fix; the `version` job rejects any other `v*` tag. It writes `X.Y.Z` from the tag into
-`pubspec.yaml` for the build and upload jobs, with a build number of the tag run's UTC `YYYYMMDDHH`, raised above the
-committed one when that is not already larger, because Android refuses an update with a lower versionCode. The app's
-version name stays `X.Y.Z` for a prerelease too, so the packager hands the build its tag as `RELEASE_TAG`, and the
-update check compares that tag, not the version name. The build number in
-`pubspec.yaml` stays fixed; a local build that must install over a CI one passes its own
-`--build-number`.
-
-Push the tag by name. Every release tag here is lightweight, and `--follow-tags` carries annotated tags only: it skips a
-lightweight one silently, so the branch lands, the tag does not, and the release workflow never fires.
-
-`tool/release.sh` drives both paths so the ordering below cannot be got wrong by hand. It resolves the version (bumping
-the patch when pubspec still names an already tagged one), prints the notes the tag would ship, and only pushes with
-`--push`:
-
-```bash
-tool/release.sh pre --dry-run            # plan and notes, changes nothing
-tool/release.sh pre --push               # tag vX.Y.Z-pre.N on HEAD, push; no commit
-tool/release.sh pre --rebuild --push     # tag vX.Y.Z-pre.N+M on HEAD after a fix
-tool/release.sh stable --push            # changelog, pause for edits, chore(release) commit, tag, push
-```
-
-`--push` goes to `origin`; `--remote NAME` pushes to another remote instead, such as the public repository in a
-checkout whose `origin` is a private mirror.
-
-The release commit comes before the tag on purpose: the generated wording is reviewable in the diff before it ships, and
-the tag is what `render release` reads. CI never writes back to the repository; it only runs `verify`.
+Use `make release-plan KIND=stable` (or `KIND=pre`) to preview the tag and notes. A Git tag does not publish an
+update. Build, stage and verify locally as described in [Prepare a macOS release](../README.md#prepare-a-macos-release).
 
 The generated notes are a draft. `release.sh stable` stops after `release` so the new version in `changelog.json` can be
 edited, then rewrites `CHANGELOG.md` with `markdown` and runs `verify` before it commits; a failed `verify` stops
@@ -379,77 +338,9 @@ in `CHANGELOG.md`, and are never regenerated.
 (`git tag --merged`). A branch cut before the newest release cannot derive that version at all, so `verify` names it as
 skipped and moves on instead of reporting drift that does not exist.
 
-Prerelease tags (`v0.8.96-pre.N[+M]`) skip the release commit, and CI renders their notes with `build --unreleased`.
-They publish a GitHub release marked as a prerelease and never as latest, with the same files as a stable one, and the
-update check offers them only on the prerelease update channel. `build --unreleased` reads the
-version from `pubspec.yaml`, which the upload job has already set from the tag, and refuses to collect anything while
-`v<that version>` is tagged, so a prerelease tag must name the next, untagged `X.Y.Z`. The changelog builder walks
-stable tags only and ignores a `+M` tag.
-
-Once the release is up, `tool/publish.dart` posts its title and page to the Telegram channel, then deletes superseded
-prereleases of the same line: all but the newest two, and after a stable release every prerelease below it. It deletes
-the releases and their files but keeps the tags, since `tool/release.sh` numbers the next prerelease from them. Both
-take `--dry-run`, which prints the message or the releases it would delete:
-
-```bash
-dart tool/publish.dart --dry-run telegram v0.9.5-pre.1
-gh api --paginate 'repos/chen08209/FlClash/releases?per_page=100' | jq -s add > releases.json
-dart tool/publish.dart --dry-run prune v0.9.5-pre.1 --releases releases.json
-```
-
-The update channel in the general settings picks what the update check offers. Stable asks for `releases/latest`.
-Prerelease reads the release list and takes the highest version among stable and prerelease releases of the app's line,
-counting only releases whose checksum file is uploaded. Once the API's unauthenticated hourly quota is spent, it falls
-back to `releases.atom`, which is not counted but carries no notes and lists bare tags too, so a tag counts there only
-after a HEAD request finds its checksum file.
-
-### Release File Names
-
-The site, the release notes, the Homebrew cask and the in-app updater each find a release's files by name, so a change
-to `releaseAssetName` or to the build matrix has to reach all of them:
-
-- `site/assets/app.js`: the ids in `buildsFor` and the checksum link.
-- `.github/release_template.md`: one link per file.
-- `.github/homebrew_cask_template.rb`: the disk image url.
-- `selfUpdateAssetFor` in `lib/common/release_asset.dart`: the APKs, Windows installers and macOS disk images the
-  updater downloads and verifies against `FlClash-<version>-SHA256SUMS`.
-
-`dart run tool/package.dart check dist` reads the names out of those files and fails when the merged release lacks one
-or its checksum file misstates an installer; the upload job runs it before it publishes anything, and
-`test/tool/release_contract_test.dart` runs it against the names the packager plans for every row of the build matrix.
-Released apps keep looking up the names they shipped with. When the updater cannot find its file, it opens the release
-page and says to download the update there.
-
-#### Backfilling Old Names By Hand
-
-Optional, after a stable release, and never in CI. Updaters of 0.9.3 and 0.9.4 ask for older names; without these
-copies their users see "Update failed" and download the update from the release page instead. 0.9.3 fetches
-`FlClash-<v>-android-{arm64-v8a,armeabi-v7a,x86_64}.apk` and the Windows installers under their current names, all
-listed in `SHA256SUMS`; 0.9.4 fetches `FlClash-dev-<v>-*` names listed in `FlClash-dev-<v>-SHA256SUMS`. Releases up to
-0.9.2 only open the release page.
-
-```bash
-v=0.9.5
-cd "$(mktemp -d)"
-gh release download "v$v" -R chen08209/FlClash \
-  -p "FlClash-$v-android-arm64.apk" -p "FlClash-$v-android-armv7.apk" -p "FlClash-$v-android-amd64.apk" \
-  -p "FlClash-$v-windows-amd64-setup.exe" -p "FlClash-$v-windows-arm64-setup.exe"
-cp "FlClash-$v-android-arm64.apk" "FlClash-$v-android-arm64-v8a.apk"
-cp "FlClash-$v-android-armv7.apk" "FlClash-$v-android-armeabi-v7a.apk"
-cp "FlClash-$v-android-amd64.apk" "FlClash-$v-android-x86_64.apk"
-shasum -a 256 "FlClash-$v-android-arm64-v8a.apk" "FlClash-$v-android-armeabi-v7a.apk" \
-  "FlClash-$v-android-x86_64.apk" "FlClash-$v-windows-amd64-setup.exe" \
-  "FlClash-$v-windows-arm64-setup.exe" > SHA256SUMS
-for f in android-arm64.apk android-armv7.apk android-amd64.apk windows-amd64-setup.exe windows-arm64-setup.exe; do
-  cp "FlClash-$v-$f" "FlClash-dev-$v-$f"
-done
-shasum -a 256 "FlClash-dev-$v-android-arm64.apk" "FlClash-dev-$v-android-armv7.apk" \
-  "FlClash-dev-$v-android-amd64.apk" "FlClash-dev-$v-windows-amd64-setup.exe" \
-  "FlClash-dev-$v-windows-arm64-setup.exe" > "FlClash-dev-$v-SHA256SUMS"
-gh release upload "v$v" -R chen08209/FlClash \
-  "FlClash-$v-android-arm64-v8a.apk" "FlClash-$v-android-armeabi-v7a.apk" "FlClash-$v-android-x86_64.apk" \
-  SHA256SUMS "FlClash-dev-$v"-*
-```
+The updater reads `<channel>/latest.json` and its detached signature from the configured source (`stable` and `pre`
+are independent), then downloads the matching installer from `<tag>/<name>` and verifies its SHA-256 against the
+signed manifest. See [Update Channel And Manifest](architecture.md#update-channel-and-manifest).
 
 ### Website
 

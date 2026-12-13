@@ -48,6 +48,9 @@ final _identityPattern = RegExp(
 /// never drives Finder.
 TargetPlan planDmg(PackageContext context) {
   final config = context.makeConfig('dmg');
+  if (config case {'background': final String background}) {
+    config['background'] = context.path(background);
+  }
   final name = context.assetName(context.arch, 'dmg');
   final products = macosProductsPathOf(context);
   final stage = context.stagingPath('dmg');

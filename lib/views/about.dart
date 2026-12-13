@@ -123,7 +123,7 @@ class AboutView extends ConsumerWidget {
                 glyph: AppGlyphs.code,
                 title: appLocalizations.project,
                 url: sourceRepositoryUrl,
-                label: 'git.wsjn.hk/XGENT.ai/xgent-ai-http-proxy',
+                label: sourceRepositoryUrl.substring('https://'.length),
               ),
               _buildLinkItem(
                 glyph: AppGlyphs.cpu,
@@ -202,7 +202,7 @@ class _AboutHero extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(_logoInset),
                 child: Image.asset(
-                  'assets/images/icon.png',
+                  'assets/images/xgent-app-icon.png',
                   width: _logoSize - _logoInset * 2,
                   height: _logoSize - _logoInset * 2,
                 ),
