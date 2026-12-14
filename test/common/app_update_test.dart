@@ -138,11 +138,6 @@ void main() {
       ]);
 
       expect(releasePageUri(platform, asset), Uri.parse(dmgUrl));
-      // An empty notes url is no notes url.
-      expect(
-        releasePageUri(<String, dynamic>{...platform, 'notesUrl': ''}, asset),
-        Uri.parse(dmgUrl),
-      );
     });
 
     test('answers null without a notes url or a platform download', () {

@@ -3954,8 +3954,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get updateFileMissing => 'リリースに更新ファイルがありません。リリースページから手動でダウンロードしてください。';
 
   @override
-  String get updateNoLocalPackage =>
-      'このリリースにはこのプラットフォーム向けのパッケージが含まれていません。リリースページで他のプラットフォームを確認してください。';
+  String get updateNoLocalPackage => 'このリリースにはこのプラットフォーム向けのパッケージが含まれていません。';
 
   @override
   String get viewReleasePage => 'リリースページを開く';

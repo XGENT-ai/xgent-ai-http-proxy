@@ -4150,7 +4150,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateNoLocalPackage =>
-      'The release carries no package for this platform. See the release page for other platforms.';
+      'The release carries no package for this platform.';
 
   @override
   String get viewReleasePage => 'View release page';

@@ -7296,7 +7296,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateNoLocalPackage.
   ///
   /// In en, this message translates to:
-  /// **'The release carries no package for this platform. See the release page for other platforms.'**
+  /// **'The release carries no package for this platform.'**
   String get updateNoLocalPackage;
 
   /// No description provided for @viewReleasePage.

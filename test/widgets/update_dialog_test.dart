@@ -190,6 +190,7 @@ void main() {
     final digest = sha256.convert(package).toString();
     late Directory home;
     late SelfUpdateAsset? Function() resolveAsset;
+    late SelfUpdateAsset? Function() resolvePlatformAsset;
     late HttpClientAdapter adapter;
     late Future<bool> Function(Uri) launch;
     late String Function() previousBase;
@@ -202,6 +203,13 @@ void main() {
       home = await Directory.systemTemp.createTemp('self_update');
       await useAppPaths(home);
       resolveAsset = resolveSelfUpdateAsset;
+      resolvePlatformAsset = resolveDownloadAsset;
+      resolveDownloadAsset = () => const (
+        os: ReleaseOs.macos,
+        arch: ReleaseArch.arm64,
+        form: null,
+        extension: 'dmg',
+      );
       adapter = request.releaseDio.httpClientAdapter;
       launch = launchReleasePage;
       previousBase = resolveUpdateBaseUrl;
@@ -225,6 +233,7 @@ void main() {
 
     tearDown(() async {
       resolveSelfUpdateAsset = resolveAsset;
+      resolveDownloadAsset = resolvePlatformAsset;
       request.releaseDio.httpClientAdapter = adapter;
       launchReleasePage = launch;
       resolveUpdateBaseUrl = previousBase;
@@ -331,9 +340,7 @@ void main() {
       debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
       addTearDown(() => debugPrint = previousPrint);
 
-      const prompt =
-          'The release carries no package for this platform. '
-          'See the release page for other platforms.';
+      const prompt = 'The release carries no package for this platform.';
       final container = await startUpdate(tester);
       await settleUntil(tester, () => shows(prompt));
       await tester.pumpAndSettle();
@@ -409,6 +416,92 @@ void main() {
       expect(container.read(updateDownloadStateProvider), isNull);
       expect(shows('Update failed'), isFalse);
     });
+
+    testWidgets('a manual check offers the release page beside Update', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester);
+      final shown = container
+          .read(commonActionProvider.notifier)
+          .checkUpdateResultHandle(
+            data: <String, dynamic>{
+              'tag_name': 'v0.8.96',
+              'channel': 'stable',
+              'body': _bulletsOnly,
+              'notesUrl': 'https://update.xgent.example/release-notes',
+              'assets': [
+                {
+                  'name': asset,
+                  'size': package.length,
+                  'sha256': digest,
+                  'url': '$updateBase/v0.8.96/$asset',
+                },
+              ],
+            },
+            isUser: true,
+          );
+      await tester.pumpAndSettle();
+
+      expect(shows('View release page'), isTrue);
+      await tester.tap(find.widgetWithText(TextButton, 'View release page'));
+      await tester.pumpAndSettle();
+      await shown;
+
+      expect(launched, [
+        Uri.parse('https://update.xgent.example/release-notes'),
+      ]);
+      expect(container.read(updateDownloadStateProvider), isNull);
+    });
+
+    testWidgets('the page action falls back to the platform package', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester);
+      const dmg = 'XGENT-HTTP-Proxy-0.8.96-macos-arm64.dmg';
+      final shown = container
+          .read(commonActionProvider.notifier)
+          .checkUpdateResultHandle(
+            data: <String, dynamic>{
+              'tag_name': 'v0.8.96',
+              'channel': 'stable',
+              'body': _bulletsOnly,
+              'assets': [
+                {
+                  'name': dmg,
+                  'size': package.length,
+                  'sha256': digest,
+                  'url': '$updateBase/v0.8.96/$dmg',
+                },
+              ],
+            },
+            isUser: true,
+          );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(TextButton, 'View release page'));
+      await tester.pumpAndSettle();
+      await shown;
+
+      expect(launched, [Uri.parse('$updateBase/v0.8.96/$dmg')]);
+      expect(container.read(updateDownloadStateProvider), isNull);
+    });
+
+    testWidgets('a release without a page target offers no view action', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester);
+      final shown = container
+          .read(commonActionProvider.notifier)
+          .checkUpdateResultHandle(data: release(_bulletsOnly), isUser: true);
+      await tester.pumpAndSettle();
+
+      expect(shows('View release page'), isFalse);
+      await tapCancel(tester);
+      await shown;
+
+      expect(launched, isEmpty);
+      expect(container.read(updateDownloadStateProvider), isNull);
+    });
   });
 
   group('a build that cannot update itself', () {
@@ -421,9 +514,7 @@ void main() {
       'https://update.xgent.example/http-proxy/v0.8.96/$intelDmg',
     );
     const notes = 'https://update.xgent.example/release-notes';
-    const prompt =
-        'The release carries no package for this platform. '
-        'See the release page for other platforms.';
+    const prompt = 'The release carries no package for this platform.';
     final launched = <Uri>[];
     late SelfUpdateAsset? Function() resolveAsset;
     late SelfUpdateAsset? Function() resolvePlatform;
@@ -498,7 +589,6 @@ void main() {
         tester,
         releaseWith([assetNamed(dmg, 'macos', 'arm64')], notesUrl: notes),
       );
-      await tester.pumpAndSettle();
 
       expect(launched, [dmgUrl]);
       expect(container.read(updateDownloadStateProvider), isNull);
@@ -509,7 +599,6 @@ void main() {
         tester,
         releaseWith([assetNamed(dmg, 'macos', 'arm64')]),
       );
-      await tester.pumpAndSettle();
 
       expect(launched, [dmgUrl]);
     });
@@ -525,7 +614,6 @@ void main() {
         tester,
         releaseWith([assetNamed(intelDmg, 'macos', 'amd64')], notesUrl: notes),
       );
-      await tester.pumpAndSettle();
 
       expect(launched, [intelDmgUrl]);
     });
@@ -543,7 +631,6 @@ void main() {
             ),
           ], notesUrl: notes),
         );
-        await tester.pumpAndSettle();
 
         expect(launched, isEmpty);
         expect(shows(prompt), isTrue);
@@ -568,7 +655,6 @@ void main() {
           ),
         ]),
       );
-      await tester.pumpAndSettle();
 
       expect(launched, isEmpty);
       expect(shows(prompt), isTrue);

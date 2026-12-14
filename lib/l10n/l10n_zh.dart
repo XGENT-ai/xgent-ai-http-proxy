@@ -3906,7 +3906,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateFileMissing => '未找到更新文件，请在发布页手动下载。';
 
   @override
-  String get updateNoLocalPackage => '该发布不包含适用于本机平台的安装包，请在发布页查看其他平台的安装包。';
+  String get updateNoLocalPackage => '该发布不包含适用于本机平台的安装包。';
 
   @override
   String get viewReleasePage => '查看发布页';

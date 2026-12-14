@@ -159,9 +159,7 @@ class CommonAction extends _$CommonAction {
       final context = globalState.navigatorKey.currentContext!;
       final tag = data['tag_name'] as String;
       final asset = selfUpdateAsset;
-      final page = asset == null
-          ? releasePageUri(data, downloadAsset) != null
-          : false;
+      final page = releasePageUri(data, downloadAsset) != null;
       final res = await dialogs.showMessage(
         title: currentAppLocalizations.discoverNewVersion,
         message: _releaseSpan(context, tag, data['body'] as String?),

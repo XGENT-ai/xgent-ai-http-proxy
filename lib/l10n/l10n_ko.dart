@@ -4031,8 +4031,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get updateFileMissing => '릴리스에 업데이트 파일이 없습니다. 릴리스 페이지에서 직접 다운로드하세요.';
 
   @override
-  String get updateNoLocalPackage =>
-      '이 릴리스에는 이 플랫폼용 패키지가 없습니다. 릴리스 페이지에서 다른 플랫폼을 확인하세요.';
+  String get updateNoLocalPackage => '이 릴리스에는 이 플랫폼용 패키지가 없습니다.';
 
   @override
   String get viewReleasePage => '릴리스 페이지 열기';

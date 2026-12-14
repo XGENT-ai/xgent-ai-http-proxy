@@ -4149,7 +4149,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get updateNoLocalPackage =>
-      'В этом выпуске нет пакета для вашей платформы. Другие платформы смотрите на странице выпуска.';
+      'В этом выпуске нет пакета для вашей платформы.';
 
   @override
   String get viewReleasePage => 'Открыть страницу выпуска';

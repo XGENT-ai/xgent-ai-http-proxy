@@ -4200,7 +4200,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get updateNoLocalPackage =>
-      'Cette version ne contient pas de paquet pour cette plateforme. Consultez la page de publication pour les autres plateformes.';
+      'Cette version ne contient pas de paquet pour cette plateforme.';
 
   @override
   String get viewReleasePage => 'Ouvrir la page de publication';

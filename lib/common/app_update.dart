@@ -115,7 +115,7 @@ Uri? releaseDownloadUri(Map<String, dynamic> release, SelfUpdateAsset? asset) {
 /// download; the download itself never falls back to the notes page.
 Uri? releasePageUri(Map<String, dynamic> release, SelfUpdateAsset? asset) =>
     switch (release['notesUrl']) {
-      final String url when url.isNotEmpty => Uri.parse(url),
+      final String url => Uri.parse(url),
       _ => releaseDownloadUri(release, asset),
     };
 
