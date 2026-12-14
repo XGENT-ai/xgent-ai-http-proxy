@@ -144,16 +144,24 @@ Map<String, dynamic> manifestJsonAt(String path) {
   return json as Map<String, dynamic>;
 }
 
-/// A manifest without the field predates the build modes, and staging one
-/// would publish a build nobody configured as production.
+/// A manifest without the field predates the build modes and stays
+/// non-production; a present value must name a known mode, or the merger
+/// would treat it as uninitialized and pin a later production key onto a
+/// build nobody configured.
 String readManifestBuildMode(String directory) {
   return readManifestBuildModeOf(manifestJson(directory));
 }
 
 String readManifestBuildModeOf(Map<String, dynamic> document) {
-  return switch (document['buildMode']) {
-    final String buildMode => buildMode,
-    _ => developmentBuildMode,
+  final buildMode = document['buildMode'];
+  return switch (buildMode) {
+    productionBuildMode => productionBuildMode,
+    developmentBuildMode => developmentBuildMode,
+    null => developmentBuildMode,
+    _ => throw PackageError(
+      'records buildMode ${jsonEncode(buildMode)}; rebuild it with the '
+      'current tool so the merged manifest names a known build mode',
+    ),
   };
 }
 

@@ -4200,6 +4200,9 @@ class AppLocalizationsEs extends AppLocalizations {
       'Esta versión no incluye un paquete para esta plataforma. Consulta la página de la versión para otras plataformas.';
 
   @override
+  String get viewReleasePage => 'Abrir la página de la versión';
+
+  @override
   String get defaultNameserverDesc =>
       'Resuelve los nombres de los demás servidores DNS. Solo direcciones IP.';
 

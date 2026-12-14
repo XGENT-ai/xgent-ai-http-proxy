@@ -3958,6 +3958,9 @@ class AppLocalizationsJa extends AppLocalizations {
       'このリリースにはこのプラットフォーム向けのパッケージが含まれていません。リリースページで他のプラットフォームを確認してください。';
 
   @override
+  String get viewReleasePage => 'リリースページを開く';
+
+  @override
   String get defaultNameserverDesc =>
       'ほかの DNS サーバーのドメイン名を解決します。IP アドレスのみ指定できます。';
 

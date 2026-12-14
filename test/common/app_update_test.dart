@@ -102,57 +102,52 @@ void main() {
     });
   });
 
-  group('openReleasePage', () {
-    final launched = <Uri>[];
-    late Future<bool> Function(Uri uri) previousLaunch;
+  group('releasePageUri', () {
+    const asset = (
+      os: ReleaseOs.macos,
+      arch: ReleaseArch.arm64,
+      form: null,
+      extension: 'dmg',
+    );
+    const dmgUrl =
+        'https://download.xgent.ai/http-proxy/v1.0.0/'
+        'XGENT-HTTP-Proxy-1.0.0-macos-arm64.dmg';
 
-    setUp(() {
-      launched.clear();
-      previousLaunch = launchReleasePage;
-      launchReleasePage = (uri) async {
-        launched.add(uri);
-        return true;
-      };
-    });
+    Map<String, dynamic> release(
+      List<Map<String, dynamic>> assets, {
+      String? notesUrl,
+    }) => <String, dynamic>{
+      'tag_name': 'v1.0.0',
+      'assets': assets,
+      'notesUrl': ?notesUrl,
+    };
 
-    tearDown(() => launchReleasePage = previousLaunch);
-
-    test('opens the notes url the manifest names', () async {
+    test('opens the notes url the manifest names', () {
       expect(
-        await openReleasePage(
-          tag: 'v1.0.0',
-          notesUrl: 'https://download.xgent.ai/http-proxy/notes',
+        releasePageUri(
+          release(const [], notesUrl: 'https://download.xgent.ai/notes'),
+          asset,
         ),
-        isTrue,
+        Uri.parse('https://download.xgent.ai/notes'),
       );
-      expect(launched, [
-        Uri.parse('https://download.xgent.ai/http-proxy/notes'),
-      ]);
     });
 
-    test('opens the platform asset url when there is no notes url', () async {
-      final previousBase = resolveUpdateBaseUrl;
-      resolveUpdateBaseUrl = () => 'https://download.xgent.ai/http-proxy/';
-      addTearDown(() => resolveUpdateBaseUrl = previousBase);
-      const asset = (
-        os: ReleaseOs.macos,
-        arch: ReleaseArch.arm64,
-        form: null,
-        extension: 'dmg',
-      );
-
-      expect(await openReleasePage(tag: 'v1.0.0', asset: asset), isTrue);
-      expect(launched, [
-        Uri.parse(
-          'https://download.xgent.ai/http-proxy/v1.0.0/'
-          'XGENT-HTTP-Proxy-1.0.0-macos-arm64.dmg',
-        ),
+    test('falls back to the verified platform download', () {
+      final platform = release([
+        {'name': 'XGENT-HTTP-Proxy-1.0.0-macos-arm64.dmg', 'url': dmgUrl},
       ]);
+
+      expect(releasePageUri(platform, asset), Uri.parse(dmgUrl));
+      // An empty notes url is no notes url.
+      expect(
+        releasePageUri(<String, dynamic>{...platform, 'notesUrl': ''}, asset),
+        Uri.parse(dmgUrl),
+      );
     });
 
-    test('opens nothing without a notes url or an asset', () async {
-      expect(await openReleasePage(tag: 'v1.0.0'), isFalse);
-      expect(launched, isEmpty);
+    test('answers null without a notes url or a platform download', () {
+      expect(releasePageUri(release(const []), asset), isNull);
+      expect(releasePageUri(release(const []), null), isNull);
     });
   });
 

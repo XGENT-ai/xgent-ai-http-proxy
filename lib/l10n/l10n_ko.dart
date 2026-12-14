@@ -4035,6 +4035,9 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 릴리스에는 이 플랫폼용 패키지가 없습니다. 릴리스 페이지에서 다른 플랫폼을 확인하세요.';
 
   @override
+  String get viewReleasePage => '릴리스 페이지 열기';
+
+  @override
   String get defaultNameserverDesc =>
       '다른 DNS 서버의 도메인을 확인합니다. IP 주소만 입력할 수 있습니다.';
 

@@ -4203,6 +4203,9 @@ class AppLocalizationsFr extends AppLocalizations {
       'Cette version ne contient pas de paquet pour cette plateforme. Consultez la page de publication pour les autres plateformes.';
 
   @override
+  String get viewReleasePage => 'Ouvrir la page de publication';
+
+  @override
   String get defaultNameserverDesc =>
       'Résout les noms des autres serveurs DNS. Adresses IP uniquement.';
 

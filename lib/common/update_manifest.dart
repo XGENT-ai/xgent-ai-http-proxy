@@ -59,7 +59,7 @@ bool isValidNotesUrl(String url) {
 }
 
 final _publishedAtPattern = RegExp(
-  r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$',
+  r'^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$',
 );
 
 bool isValidPublishedAt(String value) {
@@ -76,11 +76,15 @@ bool isValidPublishedAt(String value) {
   const daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   final year = part(1);
   final month = part(2);
+  final day = part(3);
+  if (month < 1 || month > 12 || day < 1) return false;
   var days = daysInMonth[month - 1];
   if (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) {
     days = 29;
   }
-  return part(3) <= days && DateTime.tryParse(value) != null;
+  // RFC 3339 allows a lowercase t before the time; Dart's parser does not.
+  return day <= days &&
+      DateTime.tryParse(value.replaceRange(10, 11, 'T')) != null;
 }
 
 /// The base64 public key a --update-pub-key input holds; a signing private

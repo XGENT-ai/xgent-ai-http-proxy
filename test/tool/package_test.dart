@@ -508,6 +508,30 @@ hooks:
       );
     });
 
+    test('refuses an empty build mode either way around', () async {
+      final empty = p.join(temp.path, 'a');
+      final production = p.join(temp.path, 'b');
+      const pub = 'a-base64-key';
+      writeManifest(empty, [
+        await artifact(empty, ReleaseOs.linux, ReleaseArch.amd64, 'deb'),
+      ], buildMode: '');
+      writeManifest(
+        production,
+        [await artifact(production, ReleaseOs.macos, ReleaseArch.arm64, 'dmg')],
+        buildMode: productionBuildMode,
+        updatePublicKeyBase64: pub,
+      );
+
+      expect(
+        mergeManifests([empty, production], p.join(temp.path, 'one')),
+        throwsA(isA<PackageError>()),
+      );
+      expect(
+        mergeManifests([production, empty], p.join(temp.path, 'two')),
+        throwsA(isA<PackageError>()),
+      );
+    });
+
     test('keeps one line and version per manifest', () async {
       final dir = p.join(temp.path, 'a');
       final rs = await artifact(dir, ReleaseOs.linux, ReleaseArch.amd64, 'deb');

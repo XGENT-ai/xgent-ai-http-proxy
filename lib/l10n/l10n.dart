@@ -7299,6 +7299,12 @@ abstract class AppLocalizations {
   /// **'The release carries no package for this platform. See the release page for other platforms.'**
   String get updateNoLocalPackage;
 
+  /// No description provided for @viewReleasePage.
+  ///
+  /// In en, this message translates to:
+  /// **'View release page'**
+  String get viewReleasePage;
+
   /// No description provided for @defaultNameserverDesc.
   ///
   /// In en, this message translates to:

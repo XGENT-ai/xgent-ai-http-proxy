@@ -43,6 +43,12 @@ SelfUpdateAsset? Function() resolveSelfUpdateAsset = () => selfUpdateAssetFor(
       : macosAppUpdate?.canReplace ?? false,
 );
 
+@visibleForTesting
+SelfUpdateAsset? Function() resolveDownloadAsset = () =>
+    platformReleaseAsset(Abi.current());
+
+SelfUpdateAsset? get downloadAsset => resolveDownloadAsset();
+
 String Function() resolveUpdateBaseUrl = () => updateBaseUrl;
 
 String Function() resolveUpdatePublicKeyBase64 = () => updatePublicKeyBase64;
@@ -93,38 +99,47 @@ String installedVersionName(
   builtTag: builtTag,
 ).replaceFirst(RegExp('^v'), '');
 
-/// Opens the manifest's notes URL, or the platform asset's direct download
-/// address when the manifest names none; false when neither exists.
-Future<bool> openReleasePage({
-  required String tag,
-  String? notesUrl,
-  SelfUpdateAsset? asset,
-}) {
-  if (notesUrl case final url? when url.isNotEmpty) {
-    return launchReleasePage(Uri.parse(url));
-  }
-  final name = asset == null ? null : updateAssetName(tag, asset);
-  return name == null
-      ? Future.value(false)
-      : launchReleasePage(releaseAssetUri(tag, name));
-}
-
-/// Opens the release's verified download for [asset]'s platform; false
-/// when the release carries none, which callers prompt for. The notes page
-/// is a separate action ([openReleasePage]), not this download's fallback.
-Future<bool> openReleaseDownload({
-  required Map<String, dynamic> release,
-  SelfUpdateAsset? asset,
-}) {
-  if (asset == null) return Future.value(false);
+Uri? releaseDownloadUri(Map<String, dynamic> release, SelfUpdateAsset? asset) {
+  if (asset == null) return null;
   final name = updateAssetName(release['tag_name'] as String, asset);
   for (final entry in release['assets'] as List? ?? const []) {
     if (entry is Map<String, dynamic> && entry['name'] == name) {
       final url = entry['url'];
-      if (url is String) return launchReleasePage(Uri.parse(url));
+      if (url is String) return Uri.parse(url);
     }
   }
-  return Future.value(false);
+  return null;
+}
+
+/// The release page action: the manifest's notes URL, else the platform
+/// download; the download itself never falls back to the notes page.
+Uri? releasePageUri(Map<String, dynamic> release, SelfUpdateAsset? asset) =>
+    switch (release['notesUrl']) {
+      final String url when url.isNotEmpty => Uri.parse(url),
+      _ => releaseDownloadUri(release, asset),
+    };
+
+Future<bool> openReleasePage({
+  required Map<String, dynamic> release,
+  SelfUpdateAsset? asset,
+}) => switch (releasePageUri(release, asset)) {
+  final uri? => launchReleasePage(uri),
+  _ => Future.value(false),
+};
+
+Future<bool> openReleaseDownload({
+  required Map<String, dynamic> release,
+  SelfUpdateAsset? asset,
+}) => switch (releaseDownloadUri(release, asset)) {
+  final uri? => launchReleasePage(uri),
+  _ => Future.value(false),
+};
+
+Future<bool> openReleaseAsset({required String tag, SelfUpdateAsset? asset}) {
+  final name = asset == null ? null : updateAssetName(tag, asset);
+  return name == null
+      ? Future.value(false)
+      : launchReleasePage(releaseAssetUri(tag, name));
 }
 
 Uri releaseAssetUri(String tag, String name) {

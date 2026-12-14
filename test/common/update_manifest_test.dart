@@ -167,9 +167,14 @@ void main() {
         null,
         'not a date',
         7,
-        // DateTime.tryParse accepts both of these; the contract does not.
+        // DateTime.tryParse accepts these; the contract does not.
         '2026-12-14',
         '2026-02-31T25:61:00Z',
+        '2026-02-29T00:00:00Z',
+        '2026-02-30T00:00:00Z',
+        '2026-02-00T00:00:00Z',
+        '2026-00-01T00:00:00Z',
+        '2026-13-01T00:00:00Z',
       ];
       for (final publishedAt in publishedAts) {
         expect(
@@ -185,6 +190,17 @@ void main() {
         UpdateManifest.parse(
           _manifestBytes(
             publishedAt: '2028-02-29T00:00:00+05:30',
+            artifacts: [_artifact(ReleaseOs.macos, ReleaseArch.arm64)],
+          ),
+          channel: 'stable',
+        ).tag,
+        'v1.0.0',
+      );
+      // RFC 3339 allows the lowercase t and z forms.
+      expect(
+        UpdateManifest.parse(
+          _manifestBytes(
+            publishedAt: '2026-12-14t12:34:56z',
             artifacts: [_artifact(ReleaseOs.macos, ReleaseArch.arm64)],
           ),
           channel: 'stable',

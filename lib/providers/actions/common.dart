@@ -159,13 +159,20 @@ class CommonAction extends _$CommonAction {
       final context = globalState.navigatorKey.currentContext!;
       final tag = data['tag_name'] as String;
       final asset = selfUpdateAsset;
+      final page = asset == null
+          ? releasePageUri(data, downloadAsset) != null
+          : false;
       final res = await dialogs.showMessage(
         title: currentAppLocalizations.discoverNewVersion,
         message: _releaseSpan(context, tag, data['body'] as String?),
         confirmText: asset == null
             ? currentAppLocalizations.goDownload
             : currentAppLocalizations.update,
-        cancelText: isUser ? null : currentAppLocalizations.noLongerRemind,
+        cancelText: !isUser
+            ? currentAppLocalizations.noLongerRemind
+            : page
+            ? currentAppLocalizations.viewReleasePage
+            : null,
       );
       if (res == true) {
         if (asset == null) {
@@ -173,10 +180,14 @@ class CommonAction extends _$CommonAction {
         } else {
           unawaited(_downloadUpdate(data, asset));
         }
-      } else if (!isUser && res == false) {
-        ref
-            .read(appSettingProvider.notifier)
-            .update((state) => state.copyWith(autoCheckUpdate: false));
+      } else if (res == false) {
+        if (page && isUser) {
+          unawaited(openReleasePage(release: data, asset: downloadAsset));
+        } else if (!isUser) {
+          ref
+              .read(appSettingProvider.notifier)
+              .update((state) => state.copyWith(autoCheckUpdate: false));
+        }
       }
     } else if (isUser) {
       unawaited(
@@ -189,19 +200,26 @@ class CommonAction extends _$CommonAction {
   }
 
   /// Opens the verified download; prompts when the release has none for
-  /// this platform.
+  /// this platform, opening the release page only on an explicit tap.
   Future<void> _openReleaseUrl(
     Map<String, dynamic> release,
     SelfUpdateAsset? asset,
   ) async {
-    final opened = await openReleaseDownload(
-      release: release,
-      asset: asset ?? platformReleaseAsset(Abi.current()),
-    );
-    if (!opened) {
+    final platform = asset ?? downloadAsset;
+    if (await openReleaseDownload(release: release, asset: platform)) return;
+    final page = releasePageUri(release, platform);
+    if (page == null) {
       await dialogs.showAlert(
         message: TextSpan(text: currentAppLocalizations.updateNoLocalPackage),
       );
+      return;
+    }
+    final res = await dialogs.showMessage(
+      message: TextSpan(text: currentAppLocalizations.updateNoLocalPackage),
+      confirmText: currentAppLocalizations.viewReleasePage,
+    );
+    if (res == true) {
+      await openReleasePage(release: release, asset: platform);
     }
   }
 
@@ -385,7 +403,7 @@ class CommonAction extends _$CommonAction {
     );
     if (res == true) {
       unawaited(
-        openReleasePage(
+        openReleaseAsset(
           tag: tag,
           asset: selfUpdateAsset ?? platformReleaseAsset(Abi.current()),
         ),
