@@ -291,8 +291,11 @@ class CommonAction extends _$CommonAction {
         return;
       }
       if (error is ReleaseFileMissingException) {
+        // The banner points at the release, which _openReleaseUrl may lack.
+        if (releasePageUri(release, asset) != null) {
+          dialogs.showBanner(currentAppLocalizations.updateFileMissing);
+        }
         unawaited(_openReleaseUrl(release, asset));
-        dialogs.showBanner(currentAppLocalizations.updateFileMissing);
         return;
       }
       commonPrint.log(

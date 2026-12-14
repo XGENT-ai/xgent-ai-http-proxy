@@ -198,6 +198,7 @@ void main() {
     final launched = <Uri>[];
     late SimpleKeyPair keyPair;
     late String publicKey;
+    const prompt = 'The release carries no package for this platform.';
 
     setUp(() async {
       home = await Directory.systemTemp.createTemp('self_update');
@@ -283,11 +284,17 @@ void main() {
 
     bool shows(String text) => find.text(text).evaluate().isNotEmpty;
 
-    Future<ProviderContainer> startUpdate(WidgetTester tester) async {
+    Future<ProviderContainer> startUpdate(
+      WidgetTester tester, {
+      Map<String, dynamic>? data,
+    }) async {
       final container = await pumpApp(tester);
       final shown = container
           .read(commonActionProvider.notifier)
-          .checkUpdateResultHandle(data: release(_bulletsOnly), isUser: true);
+          .checkUpdateResultHandle(
+            data: data ?? release(_bulletsOnly),
+            isUser: true,
+          );
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(TextButton, 'Update'));
       await tester.pump();
@@ -340,7 +347,6 @@ void main() {
       debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
       addTearDown(() => debugPrint = previousPrint);
 
-      const prompt = 'The release carries no package for this platform.';
       final container = await startUpdate(tester);
       await settleUntil(tester, () => shows(prompt));
       await tester.pumpAndSettle();
@@ -348,16 +354,59 @@ void main() {
       expect(container.read(updateDownloadStateProvider), isNull);
       expect(launched, isEmpty);
       expect(shows(prompt), isTrue);
-      expect(
-        printed,
-        contains(
-          '[APP] banner: The update file is not in the release. '
-          'Download it from the release page.',
-        ),
-      );
+      expect(shows('View release page'), isFalse);
+      final banners = printed.where((line) => line.contains('banner: '));
+      expect(banners, hasLength(1));
+      expect(banners.single, contains('Downloading the update'));
       expect(shows('Update failed'), isFalse);
       await tester.pump(const Duration(seconds: 10));
     });
+
+    testWidgets(
+      'opens the checked link and banners when the manifest drops the package',
+      (tester) async {
+        final (:manifest, :signature) = await signedManifest([
+          manifestAsset(armv7Asset, arch: 'armv7'),
+        ]);
+        request.releaseDio.httpClientAdapter = _ReleaseAdapter(
+          manifest,
+          signature,
+          () => ResponseBody.fromBytes(package, 200),
+        );
+        final printed = <String>[];
+        final previousPrint = debugPrint;
+        debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
+        addTearDown(() => debugPrint = previousPrint);
+
+        final container = await startUpdate(
+          tester,
+          data: <String, dynamic>{
+            'tag_name': 'v0.8.96',
+            'channel': 'stable',
+            'body': _bulletsOnly,
+            'assets': [
+              {
+                'name': asset,
+                'size': package.length,
+                'sha256': digest,
+                'url': '$updateBase/v0.8.96/$asset',
+              },
+            ],
+          },
+        );
+        await settleUntil(
+          tester,
+          () => printed.any((line) => line.contains('release page')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(launched, [Uri.parse('$updateBase/v0.8.96/$asset')]);
+        expect(container.read(updateDownloadStateProvider), isNull);
+        expect(shows(prompt), isFalse);
+        expect(shows('Update failed'), isFalse);
+        await tester.pump(const Duration(seconds: 10));
+      },
+    );
 
     testWidgets('downloads without blocking and waits to install', (
       tester,
