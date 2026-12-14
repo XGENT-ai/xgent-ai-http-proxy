@@ -2,6 +2,43 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "1.0.0",
+      "tag": "v1.0.0",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "8b670b4",
+              "scope": "macos",
+              "text": "XGENT.ai HTTP Proxy (X-HP) for Apple silicon Macs keeps its settings and profiles separate from FlClash",
+              "merges": ["2551070", "d373812"]
+            },
+            {
+              "id": "1ea9308",
+              "scope": "update",
+              "text": "Install updates in the app after it verifies the release signature and the installer’s SHA-256 checksum",
+              "merges": ["aee448b", "cf5f487", "760fab7"]
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "907ebd7",
+              "scope": "update",
+              "text": "When no installer matches your Mac, the update dialog only suggests a download if a link is available",
+              "merges": ["76f710f"]
+            }
+          ]
+        }
+      ],
+      "omit": ["4da446f", "90d63fb"]
+    },
+    {
       "version": "0.9.5",
       "tag": "v0.9.5",
       "date": "2026-11-26",

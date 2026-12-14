@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.0 (2026-12-14)
+
+**Features**
+
+- **macos** XGENT.ai HTTP Proxy (X-HP) for Apple silicon Macs keeps its settings and profiles separate from FlClash (8b670b4)
+- **update** Install updates in the app after it verifies the release signature and the installer’s SHA-256 checksum (1ea9308)
+
+**Bug Fixes**
+
+- **update** When no installer matches your Mac, the update dialog only suggests a download if a link is available (907ebd7)
+
 ## v0.9.5 (2026-11-26)
 
 **Features**
