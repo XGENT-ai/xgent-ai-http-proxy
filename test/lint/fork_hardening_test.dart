@@ -88,6 +88,10 @@ void main() {
     expect(manifest, contains('android:scheme="xgent"'));
     expect(manifest, isNot(contains('android:scheme="flclash"')));
     expect(strings, contains('<string name="app_name">$_appName</string>'));
+    expect(
+      File('android/app/src/debug/AndroidManifest.xml').existsSync(),
+      isFalse,
+    );
   });
 
   test('the macOS identity carries the new product name and bundle id', () {

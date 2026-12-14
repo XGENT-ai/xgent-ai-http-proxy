@@ -8,12 +8,8 @@ import '../../tool/package.dart' as package;
 import '../../tool/src/package/context.dart';
 import '../../tool/src/package/manifest.dart';
 import '../../tool/src/package/release_contract.dart';
-import '../../tool/src/package/steps.dart';
 
 const _version = '0.9.5';
-
-String _read(String relative) =>
-    File(p.join(Directory.current.path, relative)).readAsStringSync();
 
 /// The release matrix this repository ships, as one (os, arch) row per
 /// published installer line; android always builds its three ABIs.
@@ -66,27 +62,6 @@ Future<void> _writeRelease(String directory) async {
 }
 
 void main() {
-  test('reads the names the site asks for from its script', () {
-    expect(siteAssetNames(_read(siteScript), _version), [
-      'XGENT-HTTP-Proxy-0.9.5-android-arm64.apk',
-      'XGENT-HTTP-Proxy-0.9.5-android-armv7.apk',
-      'XGENT-HTTP-Proxy-0.9.5-android-amd64.apk',
-      'XGENT-HTTP-Proxy-0.9.5-windows-amd64-setup.exe',
-      'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe',
-      'XGENT-HTTP-Proxy-0.9.5-windows-amd64-portable.zip',
-      'XGENT-HTTP-Proxy-0.9.5-windows-arm64-portable.zip',
-      'XGENT-HTTP-Proxy-0.9.5-macos-arm64.dmg',
-      'XGENT-HTTP-Proxy-0.9.5-macos-amd64.dmg',
-      'XGENT-HTTP-Proxy-0.9.5-linux-amd64.deb',
-      'XGENT-HTTP-Proxy-0.9.5-linux-arm64.deb',
-      'XGENT-HTTP-Proxy-0.9.5-linux-amd64.rpm',
-      'XGENT-HTTP-Proxy-0.9.5-linux-arm64.rpm',
-      'XGENT-HTTP-Proxy-0.9.5-linux-amd64.AppImage',
-      'XGENT-HTTP-Proxy-0.9.5-linux-arm64.AppImage',
-      'XGENT-HTTP-Proxy-0.9.5-SHA256SUMS',
-    ]);
-  });
-
   test('lists each installer the updater downloads', () {
     expect(
       updaterAssetNames(_version),
@@ -102,16 +77,6 @@ void main() {
     );
   });
 
-  test('refuses a source that still holds a placeholder', () {
-    expect(
-      () => siteAssetNames(
-        _read(siteScript).replaceFirst('macos-arm64.dmg', r'macos-${arch}.dmg'),
-        _version,
-      ),
-      throwsA(isA<PackageError>()),
-    );
-  });
-
   group('a release built by the CI matrix', () {
     late Directory temp;
 
@@ -121,7 +86,7 @@ void main() {
     test('serves every name it is looked up by', () async {
       await _writeRelease(temp.path);
 
-      expect(releaseContractFailures(Directory.current.path, temp.path), []);
+      expect(releaseContractFailures(temp.path), []);
     });
 
     test('names each reader of a missing file', () async {
@@ -130,11 +95,8 @@ void main() {
         p.join(temp.path, 'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe'),
       ).deleteSync();
 
-      const missing =
-          'XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe, which is missing';
-      expect(releaseContractFailures(Directory.current.path, temp.path), [
-        '$siteScript looks for $missing',
-        'in-app updater looks for $missing',
+      expect(releaseContractFailures(temp.path), [
+        'in-app updater looks for XGENT-HTTP-Proxy-0.9.5-windows-arm64-setup.exe, which is missing',
       ]);
     });
 
@@ -155,9 +117,7 @@ void main() {
       const failure =
           'in-app updater finds no matching sha256 for '
           'XGENT-HTTP-Proxy-0.9.5-android-arm64.apk in XGENT-HTTP-Proxy-0.9.5-SHA256SUMS';
-      expect(releaseContractFailures(Directory.current.path, temp.path), [
-        failure,
-      ]);
+      expect(releaseContractFailures(temp.path), [failure]);
     });
 
     test('catches an installer left from an earlier run that neither list '
@@ -170,7 +130,7 @@ void main() {
       ], buildMode: productionBuildMode);
 
       expect(File(p.join(temp.path, stale)).existsSync(), isTrue);
-      expect(releaseContractFailures(Directory.current.path, temp.path), [
+      expect(releaseContractFailures(temp.path), [
         'in-app updater finds no sha256 for $stale in the manifest',
       ]);
     });

@@ -68,10 +68,14 @@ ai.xgent.httpproxy.action.STOP
 ai.xgent.httpproxy.action.TOGGLE
 ```
 
-在电脑上同样可以通过 adb：
+在电脑上同样可以通过 adb。显式指定组件最稳妥：Debug 包（`applicationId` 带 `.dev` 后缀）的 action 跟随实际
+包名，与正式包（`ai.xgent.httpproxy`）不同：
 
 ```bash
-adb shell am start -a ai.xgent.httpproxy.action.TOGGLE
+adb shell am start -n ai.xgent.httpproxy.dev/com.follow.clash.QuickActionConfirmActivity \
+  -a ai.xgent.httpproxy.dev.action.TOGGLE
+adb shell am start -n ai.xgent.httpproxy/com.follow.clash.QuickActionConfirmActivity \
+  -a ai.xgent.httpproxy.action.TOGGLE
 ```
 
 ## 从源码构建
@@ -101,8 +105,9 @@ dart tool/package.dart macos --out build/dev-packages   # 也可在支持的主�
 ## 准备 macOS 发布包
 
 在装有 Developer ID Application 证书并配置了 `notarytool` 钥匙串 profile 的 Mac 上操作。首次发布前，
-用 `dart tool/release.dart keygen --out "$SIGNING_DIR"` 在仓库外的受控目录生成更新签名密钥对。后续更新沿用
-同一密钥对；私钥不入库，也不放进发布树。
+用 `dart tool/release.dart keygen --out "$SIGNING_DIR"` 在仓库外的受控目录生成更新签名密钥对；私钥文件
+带类型标记且已存在时拒绝覆盖，公钥经 `--update-pub-key` 注入正式包。后续更新沿用同一密钥对；私钥不入库，
+也不放进发布树。
 
 设置 `SIGNING_DIR`，选用与包版本匹配的标签，然后运行：
 
@@ -114,11 +119,20 @@ dart tool/package.dart macos --release --tag "$TAG" --env stable --notary-profil
   --update-pub-key "$SIGNING_DIR/update-signing.pub"
 dart tool/release.dart stage --tag "$TAG" --channel stable --manifest dist/manifest.json \
   --key-file "$SIGNING_DIR/update-signing.key" --out dist/publish
+dart tool/release.dart stage --tag "$TAG" --channel pre --manifest dist/manifest.json \
+  --key-file "$SIGNING_DIR/update-signing.key" --out dist/publish
 dart tool/release.dart verify --publish-dir dist/publish --pub-key-file "$SIGNING_DIR/update-signing.pub"
 ```
 
+`stage` 会核对包内公钥、清单记录的公钥与签名密钥三方一致，任一不符即拒绝；`pre` 渠道接受预发布与稳定版，
+`stable` 渠道拒绝预发布标签。预发布版本只更新 `pre` 渠道（省去 `--channel stable` 那一步）。
+
 打包工具先对 DMG 签名并公证，附加公证票据后才计算哈希。校验和 macOS 真机验收通过后，只发布
-`dist/publish/` 中已校验的内容，并保留目录结构。开发包仅用于本地测试，不得上传；`stage` 会拒绝开发包清单。
+`dist/publish/` 中已校验的内容，并保留目录结构：先上传 `<tag>/` 下的全部产物，最后一步才上传并切换
+`<channel>/latest.json` 与 `latest.json.sig`。开发包仅用于本地测试，不得上传；`stage` 会拒绝开发包清单。
+
+**签名密钥丢失时**，无法再为已安装用户签出可信的应用内更新：改用 `keygen` 生成新密钥对，把新公钥注入
+后续正式包；已安装的旧版本内嵌旧公钥，需要从发布页手动下载一次新版本，之后恢复应用内更新。
 
 ## 来源与许可
 

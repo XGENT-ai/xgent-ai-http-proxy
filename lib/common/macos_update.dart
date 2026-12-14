@@ -187,7 +187,14 @@ class MacosAppUpdate {
     if (integrity.exitCode != 0) {
       throw _identityFailure;
     }
-    if (resolveBuildMode() != 'production') return;
+    final mode = resolveBuildMode();
+    if (mode == 'development') return;
+    if (mode != 'production') {
+      throw MacosUpdateException(
+        'BUILD_MODE is "$mode"; an update identity check needs '
+        'production or development',
+      );
+    }
     final team = await _teamIdentifier(bundle);
     final stagedTeam = await _teamIdentifier(staged);
     if (team == null || team != stagedTeam) {

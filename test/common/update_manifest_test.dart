@@ -22,6 +22,7 @@ Uint8List _manifestBytes({
   int schema = 1,
   String channel = 'stable',
   String tag = 'v1.0.0',
+  Object? publishedAt = '2026-01-01T00:00:00Z',
   String? notes,
   String? notesUrl,
   List<Map<String, Object?>>? artifacts,
@@ -31,6 +32,7 @@ Uint8List _manifestBytes({
       'schema': schema,
       'channel': channel,
       'tag': tag,
+      'publishedAt': ?publishedAt,
       'notes': ?notes,
       'notesUrl': ?notesUrl,
       'artifacts': ?artifacts,
@@ -43,9 +45,10 @@ Map<String, Object?> _artifact(
   ReleaseArch arch, {
   ReleaseForm? form,
   String extension = 'dmg',
+  String tag = 'v1.0.0',
 }) {
   final name = releaseAssetName(
-    version: releaseVersionOfTag('v1.0.0'),
+    version: releaseVersionOfTag(tag),
     os: os,
     arch: arch,
     form: form,
@@ -140,6 +143,58 @@ void main() {
       }
     });
 
+    test('refuses a prerelease tag on the stable channel', () {
+      expect(
+        () => UpdateManifest.parse(
+          _manifestBytes(
+            tag: 'v1.0.1-pre.1',
+            artifacts: [
+              _artifact(
+                ReleaseOs.macos,
+                ReleaseArch.arm64,
+                tag: 'v1.0.1-pre.1',
+              ),
+            ],
+          ),
+          channel: 'stable',
+        ),
+        throwsA(manifestReason('prerelease')),
+      );
+    });
+
+    test('refuses a publishedAt no date can parse', () {
+      for (final publishedAt in [null, 'not a date', 7]) {
+        expect(
+          () => UpdateManifest.parse(
+            _manifestBytes(publishedAt: publishedAt),
+            channel: 'stable',
+          ),
+          throwsA(manifestReason('publishedAt')),
+          reason: '$publishedAt',
+        );
+      }
+    });
+
+    test('refuses notes over the 64 KiB the manifest carries', () {
+      expect(
+        () => UpdateManifest.parse(
+          _manifestBytes(notes: 'x' * (64 * 1024 + 1)),
+          channel: 'stable',
+        ),
+        throwsA(manifestReason('notes')),
+      );
+    });
+
+    test('refuses a notes url that is not https', () {
+      expect(
+        () => UpdateManifest.parse(
+          _manifestBytes(notesUrl: 'http://download.xgent.ai/notes'),
+          channel: 'stable',
+        ),
+        throwsA(manifestReason('notesUrl')),
+      );
+    });
+
     test('refuses an artifact whose name lies about its platform', () {
       final wrong = _artifact(ReleaseOs.macos, ReleaseArch.arm64);
       wrong['os'] = ReleaseOs.windows.name;
@@ -232,6 +287,10 @@ void main() {
     for (final url in [
       'http://download.xgent.ai/http-proxy/',
       'ftp://download.xgent.ai/',
+      'https:/download.xgent.ai/http-proxy/',
+      'https:///http-proxy/',
+      'https://download.xgent.ai/http-proxy/?from=app',
+      'https://download.xgent.ai/http-proxy/#frag',
       'not a url',
     ]) {
       expect(
@@ -272,6 +331,7 @@ void main() {
     final updateDirectory = p.join(temp.path, 'update');
 
     final keys = await writeSigningKeyPair(p.join(temp.path, 'keys'));
+    final pub = (await File(keys.pubPath).readAsString()).trim();
     final artifactName = releaseAssetName(
       version: '1.0.1',
       os: ReleaseOs.macos,
@@ -281,20 +341,25 @@ void main() {
     final artifactFile = File(p.join(dist, artifactName));
     await artifactFile.create(recursive: true);
     await artifactFile.writeAsBytes(List.filled(4096, 7));
-    writeManifest(dist, [
-      ManifestEntry(
-        name: artifactName,
-        sha256: (await sha256.bind(artifactFile.openRead()).first).toString(),
-        size: await artifactFile.length(),
-        line: ReleaseLine.dev,
-        version: '1.0.1',
-        channel: 'stable',
-        os: ReleaseOs.macos,
-        arch: ReleaseArch.arm64,
-        form: null,
-        commit: 'c' * 40,
-      ),
-    ], buildMode: productionBuildMode);
+    writeManifest(
+      dist,
+      [
+        ManifestEntry(
+          name: artifactName,
+          sha256: (await sha256.bind(artifactFile.openRead()).first).toString(),
+          size: await artifactFile.length(),
+          line: ReleaseLine.dev,
+          version: '1.0.1',
+          channel: 'stable',
+          os: ReleaseOs.macos,
+          arch: ReleaseArch.arm64,
+          form: null,
+          commit: 'c' * 40,
+        ),
+      ],
+      buildMode: productionBuildMode,
+      updatePublicKeyBase64: pub,
+    );
     await stageRelease(
       tag: 'v1.0.1',
       channel: 'stable',
@@ -321,7 +386,6 @@ void main() {
     });
 
     final base = 'http://127.0.0.1:${server.port}/';
-    final pub = await File(keys.pubPath).readAsString();
     final previousBase = resolveUpdateBaseUrl;
     final previousPub = resolveUpdatePublicKeyBase64;
     resolveUpdateBaseUrl = () => base;

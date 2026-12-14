@@ -409,9 +409,13 @@ hooks:
         ReleaseArch.amd64,
         'deb',
       );
-      final checksums = writeManifest(dir, [
-        entry,
-      ], buildMode: productionBuildMode);
+      const pub = 'a-base64-key';
+      final checksums = writeManifest(
+        dir,
+        [entry],
+        buildMode: productionBuildMode,
+        updatePublicKeyBase64: pub,
+      );
 
       expect(checksums, 'XGENT-HTTP-Proxy-0.9.4-SHA256SUMS');
       expect(
@@ -422,6 +426,7 @@ hooks:
         File(p.join(dir, manifestName)).readAsStringSync(),
       );
       expect(json['buildMode'], productionBuildMode);
+      expect(json['updatePublicKey'], pub);
       expect(json['checksums'], checksums);
       expect(json['artifacts'], [
         {
@@ -443,14 +448,27 @@ hooks:
       final linux = p.join(temp.path, 'a');
       final macos = p.join(temp.path, 'b');
       final out = p.join(temp.path, 'dist');
-      writeManifest(linux, [
-        await artifact(linux, ReleaseOs.linux, ReleaseArch.amd64, 'deb'),
-      ], buildMode: productionBuildMode);
-      writeManifest(macos, [
-        await artifact(macos, ReleaseOs.macos, ReleaseArch.arm64, 'dmg'),
-      ], buildMode: productionBuildMode);
+      const pub = 'a-base64-key';
+      writeManifest(
+        linux,
+        [await artifact(linux, ReleaseOs.linux, ReleaseArch.amd64, 'deb')],
+        buildMode: productionBuildMode,
+        updatePublicKeyBase64: pub,
+      );
+      writeManifest(
+        macos,
+        [await artifact(macos, ReleaseOs.macos, ReleaseArch.arm64, 'dmg')],
+        buildMode: productionBuildMode,
+        updatePublicKeyBase64: pub,
+      );
 
       final checksums = await mergeManifests([linux, macos], out);
+
+      expect(
+        (jsonDecode(File(p.join(out, manifestName)).readAsStringSync())
+            as Map)['updatePublicKey'],
+        pub,
+      );
 
       expect(readManifest(out).map((entry) => entry.name), [
         'XGENT-HTTP-Proxy-0.9.4-linux-amd64.deb',

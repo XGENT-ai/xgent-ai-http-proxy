@@ -99,6 +99,7 @@ Future<_Staged> _stagedRelease(
   _Route? route,
 }) async {
   final keys = await writeSigningKeyPair(p.join(temp.path, 'keys'));
+  final pub = (await File(keys.pubPath).readAsString()).trim();
   final version = releaseVersionOfTag(tag);
   final artifact = releaseAssetName(
     version: version,
@@ -110,20 +111,25 @@ Future<_Staged> _stagedRelease(
   final artifactFile = File(p.join(dist, artifact));
   await artifactFile.create(recursive: true);
   await artifactFile.writeAsBytes(List.filled(4096, 7));
-  writeManifest(dist, [
-    ManifestEntry(
-      name: artifact,
-      sha256: (await sha256.bind(artifactFile.openRead()).first).toString(),
-      size: await artifactFile.length(),
-      line: ReleaseLine.dev,
-      version: version,
-      channel: 'stable',
-      os: ReleaseOs.macos,
-      arch: ReleaseArch.arm64,
-      form: null,
-      commit: 'c' * 40,
-    ),
-  ], buildMode: productionBuildMode);
+  writeManifest(
+    dist,
+    [
+      ManifestEntry(
+        name: artifact,
+        sha256: (await sha256.bind(artifactFile.openRead()).first).toString(),
+        size: await artifactFile.length(),
+        line: ReleaseLine.dev,
+        version: version,
+        channel: 'stable',
+        os: ReleaseOs.macos,
+        arch: ReleaseArch.arm64,
+        form: null,
+        commit: 'c' * 40,
+      ),
+    ],
+    buildMode: productionBuildMode,
+    updatePublicKeyBase64: pub,
+  );
   await stageRelease(
     tag: tag,
     channel: 'stable',
@@ -503,6 +509,46 @@ void main() {
           directory: update,
         ),
         throwsA(isA<ReleaseNotVerifiedException>()),
+      );
+    });
+
+    test('a cancel during the manifest fetch stops the whole update', () async {
+      _useRealSockets();
+      final temp = await _tempDir('request_cancel_manifest');
+      final staged = await _stagedRelease(
+        temp,
+        route: (rq, path) async {
+          if (path == 'stable/latest.json') {
+            await Future<void>.delayed(const Duration(seconds: 5));
+            return _serveBytes(rq, utf8.encode('{}'));
+          }
+          return false;
+        },
+      );
+      _useUpdateSource(staged.base, staged.publicKey);
+      final update = p.join(temp.path, 'update');
+      await Directory(update).create(recursive: true);
+      final cancelToken = CancelToken();
+
+      final download = Request().downloadVerifiedRelease(
+        channel: UpdateChannel.stable,
+        tag: staged.tag,
+        name: staged.artifact,
+        directory: update,
+        cancelToken: cancelToken,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      cancelToken.cancel();
+
+      await expectLater(
+        download,
+        throwsA(
+          isA<DioException>().having(
+            (error) => error.type,
+            'type',
+            DioExceptionType.cancel,
+          ),
+        ),
       );
     });
   });

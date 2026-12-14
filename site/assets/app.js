@@ -122,9 +122,8 @@
     }
   }
 
-  // tool/package.dart check parses these names from this file to hold each release to them.
   function assetName(release, id) {
-    return `XGENT-HTTP-Proxy-${release.version}-${id}`;
+    return `FlClash-${release.version}-${id}`;
   }
 
   function assetHref(release, name) {

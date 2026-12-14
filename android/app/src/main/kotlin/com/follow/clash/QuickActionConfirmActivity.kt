@@ -13,9 +13,7 @@ import com.follow.clash.common.shortcutId
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-// External apps (Tasker-like automation) reach the VPN only through this
-// exported entry; every invocation shows the dialog and the user's positive
-// answer is what submits the action.
+// External apps reach the VPN only through this exported entry.
 class QuickActionConfirmActivity : Activity() {
     private var dialog: AlertDialog? = null
 
@@ -24,7 +22,6 @@ class QuickActionConfirmActivity : Activity() {
         confirm(intent)
     }
 
-    // A caller that repeats an action before this instance is gone reaches it here, not onCreate.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         confirm(intent)
@@ -38,7 +35,7 @@ class QuickActionConfirmActivity : Activity() {
         if (dialog?.isShowing == true) {
             return
         }
-        // A lifecycle callback is not user intent (C-3): cancel, back and
+        // A lifecycle callback is not user intent: cancel, back and
         // outside touches dismiss without running the action.
         dialog = AlertDialog.Builder(this)
             .setTitle(CommonR.string.app_name)
@@ -52,6 +49,7 @@ class QuickActionConfirmActivity : Activity() {
                     }
                 }
             }
+            .setNegativeButton(android.R.string.cancel, null)
             .setOnDismissListener { finish() }
             .show()
     }

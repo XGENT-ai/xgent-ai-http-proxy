@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/update_manifest.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,35 +41,67 @@ Future<Directory> _dist(
   String version, {
   ReleaseOs os = ReleaseOs.macos,
   ReleaseArch arch = ReleaseArch.arm64,
+  String updatePublicKeyBase64 = '',
 }) async {
   final dist = await Directory.systemTemp.createTemp(name);
   addTearDown(() => dist.delete(recursive: true));
-  writeManifest(dist.path, [
-    _entry(dist, artifact, version, os: os, arch: arch),
-  ], buildMode: productionBuildMode);
+  writeManifest(
+    dist.path,
+    [_entry(dist, artifact, version, os: os, arch: arch)],
+    buildMode: productionBuildMode,
+    updatePublicKeyBase64: updatePublicKeyBase64,
+  );
   return dist;
 }
 
 void main() {
   late Directory temp;
   late ({String keyPath, String pubPath}) keys;
+  late String pubKey;
 
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('release_test');
     addTearDown(() => temp.delete(recursive: true));
     keys = await writeSigningKeyPair(p.join(temp.path, 'keys'));
+    pubKey = File(keys.pubPath).readAsStringSync().trim();
   });
 
   group('keygen', () {
-    test('writes the seed 0600 and the public key', () {
+    test('writes the marked seed 0600 and the public key', () {
       final key = File(keys.keyPath);
       final pub = File(keys.pubPath);
+      final seed = signingSeedOfFileContent(key.readAsStringSync());
 
       expect(p.basename(keys.keyPath), 'update-signing.key');
       expect(key.statSync().modeString(), 'rw-------');
-      expect(base64.decode(key.readAsStringSync().trim()), hasLength(32));
+      expect(
+        const LineSplitter().convert(key.readAsStringSync().trim()).first,
+        signingPrivateKeyMarker,
+      );
+      expect(base64.decode(seed), hasLength(32));
       expect(p.basename(keys.pubPath), 'update-signing.pub');
       expect(base64.decode(pub.readAsStringSync().trim()), hasLength(32));
+    });
+
+    test('refuses to overwrite an existing identity', () async {
+      final key = File(keys.keyPath).readAsStringSync();
+      final pub = File(keys.pubPath).readAsStringSync();
+
+      expect(
+        () => writeSigningKeyPair(p.join(temp.path, 'keys')),
+        throwsA(isA<PackageError>()),
+      );
+      final single = Directory(p.join(temp.path, 'single'))..createSync();
+      File(p.join(single.path, updateSigningPubName)).writeAsStringSync('x');
+
+      expect(
+        () => writeSigningKeyPair(single.path),
+        throwsA(isA<PackageError>()),
+      );
+      expect(File(keys.keyPath).readAsStringSync(), key);
+      expect(File(keys.pubPath).readAsStringSync(), pub);
+      expect(File(p.join(single.path, updateSigningKeyName)).existsSync(), isFalse);
+      expect(File(p.join(single.path, updateSigningPubName)).readAsStringSync(), 'x');
     });
 
     test('grows a key pair stage can sign with', () async {
@@ -77,7 +110,9 @@ void main() {
       final signature = base64.decode(
         await signManifestBytes(
           bytes,
-          await signingKeyPairOf(File(keys.keyPath).readAsStringSync().trim()),
+          await signingKeyPairOf(
+            signingSeedOfFileContent(File(keys.keyPath).readAsStringSync()),
+          ),
         ),
       );
 
@@ -85,6 +120,53 @@ void main() {
       expect(
         await verifyManifestSignature([...bytes, 0x20], signature, pub),
         isFalse,
+      );
+    });
+
+    test('keeps signing with a bare seed from before the marker', () async {
+      final seed = signingSeedOfFileContent(
+        File(keys.keyPath).readAsStringSync(),
+      );
+      final pub = base64.decode(File(keys.pubPath).readAsStringSync().trim());
+      final bytes = utf8.encode('manifest');
+      final signature = base64.decode(
+        await signManifestBytes(bytes, await signingKeyPairOf(seed)),
+      );
+
+      expect(await verifyManifestSignature(bytes, signature, pub), isTrue);
+    });
+  });
+
+  group('public key inputs', () {
+    test('refuses a signing key file by its name and its marker', () {
+      expect(
+        () => decodeUpdatePublicKeyFile(keys.keyPath),
+        throwsA(
+          isA<ReleaseManifestException>().having(
+            (error) => error.reason,
+            'reason',
+            'is a signing key file, not a public key',
+          ),
+        ),
+      );
+      final marked = File(p.join(temp.path, 'update-signing.pub'))
+        ..writeAsStringSync(File(keys.keyPath).readAsStringSync());
+      expect(
+        () => decodeUpdatePublicKeyFile(marked.path),
+        throwsA(
+          isA<ReleaseManifestException>().having(
+            (error) => error.reason,
+            'reason',
+            'holds a signing private key, not a public key',
+          ),
+        ),
+      );
+    });
+
+    test('accepts the public key file', () {
+      expect(
+        decodeUpdatePublicKeyFile(keys.pubPath),
+        File(keys.pubPath).readAsStringSync().trim(),
       );
     });
   });
@@ -95,6 +177,7 @@ void main() {
         'stage_roundtrip',
         'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
         '1.0.1',
+        updatePublicKeyBase64: pubKey,
       );
       final publish = p.join(temp.path, 'publish');
 
@@ -110,6 +193,8 @@ void main() {
       final manifest = UpdateManifest.parse(bytes, channel: 'stable');
       expect(manifest.tag, 'v1.0.1');
       expect(manifest.notesUrl, isNull);
+      final document = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      expect(DateTime.tryParse(document['publishedAt'] as String), isNotNull);
       final signature = base64.decode(
         await File('$latest.sig').readAsString().then((text) => text.trim()),
       );
@@ -133,12 +218,14 @@ void main() {
         'stage_macos',
         'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
         '1.0.1',
+        updatePublicKeyBase64: pubKey,
       );
       final android = await _dist(
         'stage_android',
         'XGENT-HTTP-Proxy-1.0.1-android-arm64.apk',
         '1.0.1',
         os: ReleaseOs.android,
+        updatePublicKeyBase64: pubKey,
       );
       final publish = p.join(temp.path, 'publish');
 
@@ -168,6 +255,7 @@ void main() {
         'stage_mismatch',
         'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
         '1.0.1',
+        updatePublicKeyBase64: pubKey,
       );
 
       expect(
@@ -206,6 +294,7 @@ void main() {
         'stage_tampered',
         'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
         '1.0.1',
+        updatePublicKeyBase64: pubKey,
       );
       File(
         p.join(dist.path, 'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg'),
@@ -222,6 +311,116 @@ void main() {
         throwsA(isA<PackageError>()),
       );
     });
+
+    test('refuses a prerelease tag on the stable channel', () async {
+      final dist = await _dist(
+        'stage_pre',
+        'XGENT-HTTP-Proxy-1.0.1-pre.1-macos-arm64.dmg',
+        '1.0.1-pre.1',
+        updatePublicKeyBase64: pubKey,
+      );
+
+      await stageRelease(
+        tag: 'v1.0.1-pre.1',
+        channel: 'pre',
+        keyFile: keys.keyPath,
+        out: p.join(temp.path, 'publish'),
+        manifestPaths: [p.join(dist.path, manifestName)],
+      );
+      expect(
+        stageRelease(
+          tag: 'v1.0.1-pre.1',
+          channel: 'stable',
+          keyFile: keys.keyPath,
+          out: p.join(temp.path, 'stable'),
+          manifestPaths: [p.join(dist.path, manifestName)],
+        ),
+        throwsA(isA<PackageError>()),
+      );
+    });
+
+    test('pins the signing key to the one the manifests record', () async {
+      final otherKeys = await writeSigningKeyPair(p.join(temp.path, 'other'));
+      final withOtherKey = await _dist(
+        'stage_other_key',
+        'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
+        '1.0.1',
+        updatePublicKeyBase64: File(
+          otherKeys.pubPath,
+        ).readAsStringSync().trim(),
+      );
+      final withoutKey = await _dist(
+        'stage_no_key',
+        'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
+        '1.0.1',
+      );
+
+      for (final dist in [withOtherKey, withoutKey]) {
+        expect(
+          stageRelease(
+            tag: 'v1.0.1',
+            channel: 'stable',
+            keyFile: keys.keyPath,
+            out: p.join(temp.path, 'publish'),
+            manifestPaths: [p.join(dist.path, manifestName)],
+          ),
+          throwsA(isA<PackageError>()),
+        );
+      }
+    });
+
+    test('reads the manifest file it is given, not the default one', () async {
+      final dist = await _dist(
+        'stage_named',
+        'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
+        '1.0.1',
+        updatePublicKeyBase64: pubKey,
+      );
+      File(
+        p.join(dist.path, manifestName),
+      ).renameSync(p.join(dist.path, 'merged-manifest.json'));
+
+      final latest = await stageRelease(
+        tag: 'v1.0.1',
+        channel: 'stable',
+        keyFile: keys.keyPath,
+        out: p.join(temp.path, 'publish'),
+        manifestPaths: [p.join(dist.path, 'merged-manifest.json')],
+      );
+      expect(File(latest).existsSync(), isTrue);
+
+      expect(
+        stageRelease(
+          tag: 'v1.0.1',
+          channel: 'stable',
+          keyFile: keys.keyPath,
+          out: p.join(temp.path, 'publish2'),
+          manifestPaths: [p.join(dist.path, 'missing.json')],
+        ),
+        throwsA(isA<PackageError>()),
+      );
+    });
+
+    test('refuses a notes url that is not https', () async {
+      final dist = await _dist(
+        'stage_notes',
+        'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
+        '1.0.1',
+        updatePublicKeyBase64: pubKey,
+      );
+
+      expect(
+        stageRelease(
+          tag: 'v1.0.1',
+          channel: 'stable',
+          keyFile: keys.keyPath,
+          out: p.join(temp.path, 'publish'),
+          manifestPaths: [p.join(dist.path, manifestName)],
+          notesUrl: 'http://download.xgent.ai/http-proxy/notes',
+        ),
+        throwsA(isA<PackageError>()),
+      );
+    });
   });
 
   group('verify', () {
@@ -230,6 +429,7 @@ void main() {
         'verify_tamper',
         'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
         '1.0.1',
+        updatePublicKeyBase64: pubKey,
       );
       final publish = p.join(temp.path, 'publish');
       await stageRelease(
@@ -255,6 +455,7 @@ void main() {
         'verify_artifact',
         'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
         '1.0.1',
+        updatePublicKeyBase64: pubKey,
       );
       final publish = p.join(temp.path, 'publish');
       await stageRelease(

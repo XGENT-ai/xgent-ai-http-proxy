@@ -145,6 +145,7 @@ class Request {
       publicKeyBase64: resolveUpdatePublicKeyBase64(),
       channel: channel.name,
       dio: releaseDio,
+      cancelToken: cancelToken,
     );
     if (manifest == null) {
       throw const ReleaseFileMissingException('latest.json');

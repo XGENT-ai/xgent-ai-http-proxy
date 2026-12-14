@@ -43,9 +43,6 @@ SelfUpdateAsset? Function() resolveSelfUpdateAsset = () => selfUpdateAssetFor(
       : macosAppUpdate?.canReplace ?? false,
 );
 
-// The update source is a read path of its own, so lib code and tests both
-// resolve it through these: tests point them at a loopback host and a
-// throwaway key.
 String Function() resolveUpdateBaseUrl = () => updateBaseUrl;
 
 String Function() resolveUpdatePublicKeyBase64 = () => updatePublicKeyBase64;
@@ -110,6 +107,26 @@ Future<bool> openReleasePage({
   return name == null
       ? Future.value(false)
       : launchReleasePage(releaseAssetUri(tag, name));
+}
+
+/// Opens a release's notes page or its verified download; false if none.
+Future<bool> openReleaseDownload({
+  required Map<String, dynamic> release,
+  SelfUpdateAsset? asset,
+}) {
+  final notesUrl = release['notesUrl'] as String?;
+  if (notesUrl case final url? when url.isNotEmpty) {
+    return launchReleasePage(Uri.parse(url));
+  }
+  if (asset == null) return Future.value(false);
+  final name = updateAssetName(release['tag_name'] as String, asset);
+  for (final entry in release['assets'] as List? ?? const []) {
+    if (entry is Map<String, dynamic> && entry['name'] == name) {
+      final url = entry['url'];
+      if (url is String) return launchReleasePage(Uri.parse(url));
+    }
+  }
+  return Future.value(false);
 }
 
 Uri releaseAssetUri(String tag, String name) {

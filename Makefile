@@ -16,7 +16,7 @@ SHELL := /bin/bash
 ##> CHANNEL=name   release: stable or pre
 ##> KEY=path       release: update-signing.key stage signs with
 ##> PUB=path       release: update-signing.pub verify checks against
-##> MANIFESTS=...  release: dist/manifest.json paths stage merges
+##> MANIFESTS=...  release: dist/manifest.json paths stage merges, space separated
 
 CARGO := env -u all_proxy -u ALL_PROXY CARGO_INCREMENTAL=0 cargo
 KIND ?= pre
@@ -178,10 +178,11 @@ release-plan: ## Print the next release tag and its notes without changing anyth
 	bash tool/release.sh $(KIND) --dry-run
 
 release: ## Keygen the signing key, or stage/verify a publish tree; COMMAND=, TAG=, CHANNEL=, KEY=, PUB=, OUT=, MANIFESTS=, ARGS=
-	$(RELEASE) $(if $(COMMAND),$(COMMAND),keygen) $(if $(OUT),--out $(OUT)) \
+	$(RELEASE) $(if $(COMMAND),$(COMMAND),keygen) \
+		$(if $(OUT),$(if $(filter verify,$(if $(COMMAND),$(COMMAND),keygen)),--publish-dir,--out) $(OUT)) \
 		$(if $(TAG),--tag $(TAG)) $(if $(CHANNEL),--channel $(CHANNEL)) \
 		$(if $(KEY),--key-file $(KEY)) $(if $(PUB),--pub-key-file $(PUB)) \
-		$(if $(MANIFESTS),--manifest $(MANIFESTS)) $(ARGS)
+		$(foreach manifest,$(MANIFESTS),--manifest $(manifest)) $(ARGS)
 
 ##@ Clean
 

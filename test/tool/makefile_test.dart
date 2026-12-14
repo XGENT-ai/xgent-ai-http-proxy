@@ -108,5 +108,45 @@ void main() {
         '--manifest dist/manifest.json',
       );
     });
+
+    test('verify reads the publish tree through --publish-dir', () {
+      final result = _make([
+        '-n',
+        'release',
+        'COMMAND=verify',
+        'PUB=/keys/update-signing.pub',
+        'OUT=publish',
+      ]);
+
+      expect(
+        result.stdout
+            .replaceAll('\\\n', ' ')
+            .trim()
+            .split(RegExp(r'\s+'))
+            .join(' '),
+        'dart tool/release.dart verify --publish-dir publish '
+        '--pub-key-file /keys/update-signing.pub',
+      );
+    });
+
+    test('stage repeats --manifest once per listed manifest', () {
+      final result = _make([
+        '-n',
+        'release',
+        'COMMAND=stage',
+        'TAG=v1.2.3',
+        'CHANNEL=stable',
+        'KEY=/keys/update-signing.key',
+        'OUT=publish',
+        'MANIFESTS=macos/manifest.json linux/manifest.json',
+      ]);
+
+      expect(
+        (result.stdout as String).trim().split(RegExp(r'[\s\\]+')).join(' '),
+        'dart tool/release.dart stage --out publish --tag v1.2.3 '
+        '--channel stable --key-file /keys/update-signing.key '
+        '--manifest macos/manifest.json --manifest linux/manifest.json',
+      );
+    });
   }, skip: _hasMake ? false : 'make is not installed');
 }

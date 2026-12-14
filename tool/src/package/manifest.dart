@@ -101,6 +101,7 @@ String writeManifest(
   String directory,
   List<ManifestEntry> entries, {
   required String buildMode,
+  String updatePublicKeyBase64 = '',
 }) {
   final lines = {for (final entry in entries) (entry.line, entry.version)};
   if (lines.length != 1) {
@@ -115,6 +116,7 @@ String writeManifest(
     '${const JsonEncoder.withIndent('  ').convert({
       'checksums': checksums,
       'buildMode': buildMode,
+      if (updatePublicKeyBase64.isNotEmpty) 'updatePublicKey': updatePublicKeyBase64,
       'artifacts': [for (final entry in sorted) entry.toJson()],
     })}\n',
   );
@@ -122,24 +124,34 @@ String writeManifest(
 }
 
 List<ManifestEntry> readManifest(String directory) {
-  final json = manifestJson(directory);
+  return readManifestOf(manifestJson(directory));
+}
+
+List<ManifestEntry> readManifestOf(Map<String, dynamic> document) {
   return [
-    for (final entry in json['artifacts'] as List)
+    for (final entry in document['artifacts'] as List)
       ManifestEntry.fromJson(entry as Map<String, dynamic>),
   ];
 }
 
 Map<String, dynamic> manifestJson(String directory) {
-  final json = jsonDecode(
-    File(p.join(directory, manifestName)).readAsStringSync(),
-  );
+  return manifestJsonAt(p.join(directory, manifestName));
+}
+
+/// Reads the manifest at the exact [path], not the default file beside it.
+Map<String, dynamic> manifestJsonAt(String path) {
+  final json = jsonDecode(File(path).readAsStringSync());
   return json as Map<String, dynamic>;
 }
 
 /// A manifest without the field predates the build modes, and staging one
 /// would publish a build nobody configured as production.
 String readManifestBuildMode(String directory) {
-  return switch (manifestJson(directory)['buildMode']) {
+  return readManifestBuildModeOf(manifestJson(directory));
+}
+
+String readManifestBuildModeOf(Map<String, dynamic> document) {
+  return switch (document['buildMode']) {
     final String buildMode => buildMode,
     _ => developmentBuildMode,
   };
@@ -152,14 +164,25 @@ Future<String> mergeManifests(List<String> inputs, String output) async {
   final entries = <ManifestEntry>[];
   final names = <String>{};
   var buildMode = '';
+  var updatePublicKey = '';
   for (final input in inputs) {
-    final mode = readManifestBuildMode(input);
+    final document = manifestJson(input);
+    final mode = readManifestBuildModeOf(document);
     if (buildMode.isEmpty) {
       buildMode = mode;
     } else if (buildMode != mode) {
       throw const PackageError('the manifests disagree on buildMode');
     }
-    for (final entry in readManifest(input)) {
+    final key = switch (document['updatePublicKey']) {
+      final String key when key.isNotEmpty => key,
+      _ => '',
+    };
+    if (updatePublicKey.isEmpty) {
+      updatePublicKey = key;
+    } else if (updatePublicKey != key) {
+      throw const PackageError('the manifests disagree on updatePublicKey');
+    }
+    for (final entry in readManifestOf(document)) {
       if (!names.add(entry.name)) {
         throw PackageError('${entry.name} appears in more than one manifest');
       }
@@ -174,5 +197,10 @@ Future<String> mergeManifests(List<String> inputs, String output) async {
       entries.add(entry);
     }
   }
-  return writeManifest(output, entries, buildMode: buildMode);
+  return writeManifest(
+    output,
+    entries,
+    buildMode: buildMode,
+    updatePublicKeyBase64: updatePublicKey,
+  );
 }

@@ -3954,6 +3954,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get updateFileMissing => 'リリースに更新ファイルがありません。リリースページから手動でダウンロードしてください。';
 
   @override
+  String get updateNoLocalPackage =>
+      'このリリースにはこのプラットフォーム向けのパッケージが含まれていません。リリースページで他のプラットフォームを確認してください。';
+
+  @override
   String get defaultNameserverDesc =>
       'ほかの DNS サーバーのドメイン名を解決します。IP アドレスのみ指定できます。';
 

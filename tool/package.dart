@@ -145,21 +145,6 @@ ReleaseArch desktopArch(
   return arch;
 }
 
-String _updatePublicKeyBase64(String path) {
-  final content = File(path).readAsStringSync().trim();
-  try {
-    final key = base64.decode(content);
-    if (key.length != 32) {
-      throw PackageError(
-        '$path holds a ${key.length}-byte public key, expected 32',
-      );
-    }
-  } on FormatException {
-    throw PackageError('$path does not hold a base64 public key');
-  }
-  return content;
-}
-
 List<String> packagesNotBuildingAssets(String pubspec) {
   final document = loadYaml(pubspec);
   if (document is! Map) return const [];
@@ -341,8 +326,15 @@ Future<int> _package(ArgResults results) async {
         'unconfigured production package',
       );
     }
-    if (Uri.tryParse(updateBaseUrl!)?.scheme != 'https') {
-      throw const PackageError('--update-base-url must be https for --release');
+    try {
+      final normalized = normalizeUpdateBaseUrl(updateBaseUrl!);
+      if (!normalized.startsWith('https://')) {
+        throw const PackageError(
+          '--update-base-url must be https for --release',
+        );
+      }
+    } on ReleaseManifestException catch (error) {
+      throw PackageError('--update-base-url is ${error.reason}');
     }
   } else {
     if (updateBaseUrl != null) {
@@ -363,9 +355,14 @@ Future<int> _package(ArgResults results) async {
       }
     }
   }
-  final updatePublicKeyBase64 = updatePubKey == null
-      ? ''
-      : _updatePublicKeyBase64(updatePubKey);
+  String updatePublicKeyBase64 = '';
+  if (updatePubKey != null) {
+    try {
+      updatePublicKeyBase64 = decodeUpdatePublicKeyFile(updatePubKey);
+    } on ReleaseManifestException catch (error) {
+      throw PackageError('--update-pub-key $updatePubKey ${error.reason}');
+    }
+  }
   if (release && os == ReleaseOs.android) {
     final fingerprint = expectedSha256?.replaceAll(':', '').toLowerCase() ?? '';
     if (fingerprint.length != 64) {
@@ -457,7 +454,12 @@ Future<int> _package(ArgResults results) async {
   final entries = [
     for (final artifact in artifacts) await describeArtifact(context, artifact),
   ];
-  writeManifest(context.outputDirectory, entries, buildMode: context.buildMode);
+  writeManifest(
+    context.outputDirectory,
+    entries,
+    buildMode: context.buildMode,
+    updatePublicKeyBase64: updatePublicKeyBase64,
+  );
   final staging = Directory(context.stagingPath(''));
   if (staging.existsSync()) staging.deleteSync(recursive: true);
   for (final entry in entries) {
@@ -484,10 +486,7 @@ int _check(List<String> arguments) {
   if (arguments.length != 1) {
     throw const PackageError('check takes one merged directory');
   }
-  final failures = releaseContractFailures(
-    Directory.current.path,
-    arguments.single,
-  );
+  final failures = releaseContractFailures(arguments.single);
   for (final failure in failures) {
     stderr.writeln(failure);
   }

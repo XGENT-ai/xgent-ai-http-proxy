@@ -3,16 +3,14 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
+import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/release_asset.dart';
+import 'package:fl_clash/common/release_version.dart';
 import 'package:fl_clash/common/update_manifest.dart';
 import 'package:path/path.dart' as p;
 
 import '../package/manifest.dart';
 import '../package/steps.dart';
-
-const updateSigningKeyName = 'update-signing.key';
-
-const updateSigningPubName = 'update-signing.pub';
 
 const latestJsonName = 'latest.json';
 
@@ -20,26 +18,44 @@ const latestSigName = '$latestJsonName.sig';
 
 const publishChannels = ['stable', 'pre'];
 
-/// A fresh Ed25519 signing key pair for keygen.
+/// A fresh Ed25519 signing key pair for keygen: the private file carries the
+/// marker so it cannot pass for a public key, and neither target may exist.
 Future<({String keyPath, String pubPath})> writeSigningKeyPair(
   String out,
 ) async {
-  final keyPair = await newSigningKeyPair();
   final keyPath = p.join(out, updateSigningKeyName);
   final pubPath = p.join(out, updateSigningPubName);
+  for (final path in [keyPath, pubPath]) {
+    if (File(path).existsSync()) {
+      throw PackageError(
+        '$path already exists; keygen refuses to overwrite a signing identity',
+      );
+    }
+  }
+  final keyPair = await newSigningKeyPair();
   Directory(out).createSync(recursive: true);
-  File(keyPath).writeAsStringSync(
-    '${base64.encode(await keyPair.extractPrivateKeyBytes())}\n',
-  );
-  File(pubPath).writeAsStringSync(
-    '${base64.encode((await keyPair.extractPublicKey()).bytes)}\n',
-  );
+  final keyFile = File(keyPath)..createSync(exclusive: true);
+  final pubFile = File(pubPath);
+  try {
+    pubFile.createSync(exclusive: true);
+  } on FileSystemException {
+    keyFile.deleteSync();
+    rethrow;
+  }
   if (!Platform.isWindows) {
     final result = await Process.run('chmod', ['600', keyPath]);
     if (result.exitCode != 0) {
+      keyFile.deleteSync();
+      pubFile.deleteSync();
       throw PackageError('chmod 600 $keyPath exited with ${result.exitCode}');
     }
   }
+  keyFile.writeAsStringSync(
+    '${signingPrivateKeyContent(base64.encode(await keyPair.extractPrivateKeyBytes()))}\n',
+  );
+  pubFile.writeAsStringSync(
+    '${base64.encode((await keyPair.extractPublicKey()).bytes)}\n',
+  );
   return (keyPath: keyPath, pubPath: pubPath);
 }
 
@@ -63,21 +79,71 @@ Future<String> stageRelease({
       '--channel must be one of ${publishChannels.join(', ')}',
     );
   }
-  final version = releaseVersionOfTag(tag);
+  final version = ReleaseVersion.tryParse(releaseVersionOfTag(tag));
+  if (version == null) {
+    throw PackageError('--tag $tag is not a release version');
+  }
+  if (channel == stableUpdateChannel && version.isPrerelease) {
+    throw PackageError(
+      'the $stableUpdateChannel channel serves stable versions only; '
+      '$tag is a prerelease',
+    );
+  }
+  final stagedNotes = notes?.isEmpty ?? true ? null : notes;
+  if (utf8.encode(stagedNotes ?? '').length > maxManifestNotesBytes) {
+    throw const PackageError(
+      '--notes is longer than the $maxManifestNotesBytes bytes '
+      'a manifest carries',
+    );
+  }
+  final stagedNotesUrl = notesUrl?.isEmpty ?? true ? null : notesUrl;
+  if (stagedNotesUrl != null && !isValidNotesUrl(stagedNotesUrl)) {
+    throw PackageError(
+      '--notes-url $stagedNotesUrl is not an https URL with a host',
+    );
+  }
   final key = await _readSigningKey(keyFile);
+  final signingKeyBase64 = base64.encode((await key.extractPublicKey()).bytes);
+  String? recordedKey;
   final staged = <({ManifestEntry entry, String directory})>[];
   final names = <String>{};
   for (final manifestPath in manifestPaths) {
+    final Map<String, dynamic> document;
+    try {
+      document = manifestJsonAt(manifestPath);
+    } on FileSystemException {
+      throw PackageError('$manifestPath does not exist or is unreadable');
+    } on FormatException {
+      throw PackageError('$manifestPath does not hold a JSON manifest');
+    } on TypeError {
+      throw PackageError('$manifestPath does not hold a JSON object');
+    }
     final directory = p.dirname(manifestPath);
-    final buildMode = readManifestBuildMode(directory);
+    final buildMode = readManifestBuildModeOf(document);
     if (buildMode != productionBuildMode) {
       throw PackageError(
         '$manifestPath records buildMode $buildMode; stage only publishes '
         '$productionBuildMode builds',
       );
     }
-    for (final entry in readManifest(directory)) {
-      if (entry.version != version) {
+    final updatePublicKeyBase64 = switch (document['updatePublicKey']) {
+      final String key when key.isNotEmpty => key,
+      _ => '',
+    };
+    if (updatePublicKeyBase64.isEmpty) {
+      throw PackageError(
+        '$manifestPath records no updatePublicKey; rebuild it with the '
+        'current tool so stage can pin the signing key',
+      );
+    }
+    if (recordedKey == null) {
+      recordedKey = updatePublicKeyBase64;
+    } else if (recordedKey != updatePublicKeyBase64) {
+      throw const PackageError('the manifests disagree on updatePublicKey');
+    }
+    final manifestVersion = releaseVersionOfTag(tag);
+    for (final entry in readManifestOf(document)) {
+      if (entry.version != manifestVersion) {
         throw PackageError(
           '$manifestPath holds version ${entry.version}, not the --tag $tag',
         );
@@ -92,6 +158,13 @@ Future<String> stageRelease({
   if (staged.isEmpty) {
     throw const PackageError('the manifests name no artifacts');
   }
+  if (recordedKey != signingKeyBase64) {
+    throw PackageError(
+      'the manifests record the update public key $recordedKey, but '
+      '--key-file $keyFile signs with $signingKeyBase64; stage refuses to '
+      'publish under another key',
+    );
+  }
   final sorted = [...staged]
     ..sort((a, b) => a.entry.name.compareTo(b.entry.name));
   final manifestBytes = utf8.encode(
@@ -99,8 +172,9 @@ Future<String> stageRelease({
       'schema': 1,
       'channel': channel,
       'tag': tag,
-      'notes': ?(notes?.isEmpty ?? true ? null : notes),
-      'notesUrl': ?(notesUrl?.isEmpty ?? true ? null : notesUrl),
+      'publishedAt': DateTime.now().toUtc().toIso8601String(),
+      'notes': ?stagedNotes,
+      'notesUrl': ?stagedNotesUrl,
       'artifacts': [
         for (final staged in sorted) {'name': staged.entry.name, 'size': staged.entry.size, 'sha256': staged.entry.sha256, 'os': staged.entry.os.name, 'arch': staged.entry.arch.name, 'form': staged.entry.form?.name},
       ],
@@ -131,7 +205,12 @@ Future<void> verifyPublishDirectory({
   required String directory,
   required String pubKeyFile,
 }) async {
-  final publicKeyBase64 = File(pubKeyFile).readAsStringSync().trim();
+  final String publicKeyBase64;
+  try {
+    publicKeyBase64 = decodeUpdatePublicKeyFile(pubKeyFile);
+  } on ReleaseManifestException catch (error) {
+    throw PackageError('--pub-key-file $pubKeyFile ${error.reason}');
+  }
   var channels = 0;
   for (final channel in publishChannels) {
     final latest = File(p.join(directory, channel, latestJsonName));
@@ -172,9 +251,10 @@ Future<void> verifyPublishDirectory({
 }
 
 Future<SimpleKeyPair> _readSigningKey(String keyFile) async {
-  final seed = File(keyFile).readAsStringSync().trim();
   try {
-    return await signingKeyPairOf(seed);
+    return await signingKeyPairOf(
+      signingSeedOfFileContent(File(keyFile).readAsStringSync()),
+    );
   } on FormatException {
     throw PackageError('$keyFile does not hold a base64 32-byte seed');
   } on ArgumentError {

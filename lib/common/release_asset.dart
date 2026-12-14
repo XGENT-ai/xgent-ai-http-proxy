@@ -81,11 +81,9 @@ typedef SelfUpdateAsset = ({
   String extension,
 });
 
-/// The release matrix in .github/workflows/build.yaml builds each of these.
-/// [replaceable] says the running desktop install is one the updater can
-/// replace: the Windows build Inno Setup installed, or a macOS app bundle
-/// this user can write.
-SelfUpdateAsset? selfUpdateAssetFor(Abi abi, {required bool replaceable}) {
+/// The artifact the release matrix builds for this host; null where no
+/// release artifact matches, and a manual download's link target.
+SelfUpdateAsset? platformReleaseAsset(Abi abi) {
   SelfUpdateAsset apk(ReleaseArch arch) =>
       (os: ReleaseOs.android, arch: arch, form: null, extension: 'apk');
   SelfUpdateAsset setup(ReleaseArch arch) => (
@@ -100,12 +98,20 @@ SelfUpdateAsset? selfUpdateAssetFor(Abi abi, {required bool replaceable}) {
     Abi.androidArm64 => apk(ReleaseArch.arm64),
     Abi.androidArm => apk(ReleaseArch.armv7),
     Abi.androidX64 => apk(ReleaseArch.amd64),
-    Abi.windowsX64 when replaceable => setup(ReleaseArch.amd64),
-    Abi.windowsArm64 when replaceable => setup(ReleaseArch.arm64),
-    Abi.macosArm64 when replaceable => dmg(ReleaseArch.arm64),
-    Abi.macosX64 when replaceable => dmg(ReleaseArch.amd64),
+    Abi.windowsX64 => setup(ReleaseArch.amd64),
+    Abi.windowsArm64 => setup(ReleaseArch.arm64),
+    Abi.macosArm64 => dmg(ReleaseArch.arm64),
+    Abi.macosX64 => dmg(ReleaseArch.amd64),
     _ => null,
   };
+}
+
+/// The artifact the updater can install in place: Android installs its APK
+/// itself; a desktop artifact needs the running install to be replaceable.
+SelfUpdateAsset? selfUpdateAssetFor(Abi abi, {required bool replaceable}) {
+  final asset = platformReleaseAsset(abi);
+  if (asset == null) return null;
+  return asset.os == ReleaseOs.android || replaceable ? asset : null;
 }
 
 String updateAssetName(String tag, SelfUpdateAsset asset) {

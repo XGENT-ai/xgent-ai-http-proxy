@@ -7293,6 +7293,12 @@ abstract class AppLocalizations {
   /// **'The update file is not in the release. Download it from the release page.'**
   String get updateFileMissing;
 
+  /// No description provided for @updateNoLocalPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'The release carries no package for this platform. See the release page for other platforms.'**
+  String get updateNoLocalPackage;
+
   /// No description provided for @defaultNameserverDesc.
   ///
   /// In en, this message translates to:

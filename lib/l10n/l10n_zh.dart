@@ -3906,6 +3906,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateFileMissing => '未找到更新文件，请在发布页手动下载。';
 
   @override
+  String get updateNoLocalPackage => '该发布不包含适用于本机平台的安装包，请在发布页查看其他平台的安装包。';
+
+  @override
   String get defaultNameserverDesc => '用于解析其他 DNS 服务器的域名，只能填写 IP 地址。';
 
   @override

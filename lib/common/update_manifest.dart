@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/release_version.dart';
+import 'package:path/path.dart' as p;
 
 const _manifestSchemaKey = 'schema';
 
@@ -17,6 +18,21 @@ const _publicKeyLength = 32;
 
 const _loopbackHosts = ['127.0.0.1', 'localhost', '::1'];
 
+const stableUpdateChannel = 'stable';
+
+const maxManifestNotesBytes = 64 * 1024;
+
+const updateSigningKeyName = 'update-signing.key';
+
+const updateSigningPubName = 'update-signing.pub';
+
+/// keygen's marker line: a bare 32-byte seed is indistinguishable from a
+/// public key, so keygen makes the private file self-identifying instead.
+const signingPrivateKeyMarker = 'xgent update signing private key v1';
+
+String signingPrivateKeyContent(String seedBase64) =>
+    '$signingPrivateKeyMarker\n$seedBase64';
+
 final _ed25519 = Ed25519();
 
 /// The update source's base URL without its trailing slash.
@@ -25,20 +41,70 @@ String normalizeUpdateBaseUrl(String baseUrl) {
       ? baseUrl.substring(0, baseUrl.length - 1)
       : baseUrl;
   final uri = Uri.tryParse(base);
-  final host = uri?.host;
-  final loopback = host != null && _loopbackHosts.contains(host);
+  final host = uri?.host ?? '';
+  final loopback = _loopbackHosts.contains(host);
   if (uri == null ||
+      host.isEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment ||
       !(uri.scheme == 'https' || (uri.scheme == 'http' && loopback))) {
     throw const ReleaseManifestException('insecure base url');
   }
   return base;
 }
 
-Future<Uint8List> _fetchBytes(Dio dio, String url) async {
+bool isValidNotesUrl(String url) {
+  final uri = Uri.tryParse(url);
+  return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
+}
+
+/// The base64 public key a --update-pub-key input holds; a signing private
+/// key file never passes.
+String decodeUpdatePublicKeyFile(String path) {
+  final name = p.basename(path);
+  if (name == updateSigningKeyName || name.endsWith('.key')) {
+    throw const ReleaseManifestException(
+      'is a signing key file, not a public key',
+    );
+  }
+  final content = File(path).readAsStringSync().trim();
+  if (const LineSplitter().convert(content).first == signingPrivateKeyMarker) {
+    throw const ReleaseManifestException(
+      'holds a signing private key, not a public key',
+    );
+  }
+  final Uint8List key;
+  try {
+    key = base64.decode(content);
+  } on FormatException {
+    throw const ReleaseManifestException('does not hold a base64 public key');
+  }
+  if (key.length != _publicKeyLength) {
+    throw ReleaseManifestException(
+      'holds a ${key.length}-byte public key, expected $_publicKeyLength',
+    );
+  }
+  return content;
+}
+
+/// The seed a signing key file holds, marker form or the bare legacy form.
+String signingSeedOfFileContent(String content) {
+  final lines = const LineSplitter().convert(content.trim());
+  return lines.length == 2 && lines.first == signingPrivateKeyMarker
+      ? lines.last
+      : content.trim();
+}
+
+Future<Uint8List> _fetchBytes(
+  Dio dio,
+  String url,
+  CancelToken? cancelToken,
+) async {
   try {
     final response = await dio.get<List<int>>(
       url,
       options: Options(responseType: ResponseType.bytes),
+      cancelToken: cancelToken,
     );
     return Uint8List.fromList(response.data!);
   } on DioException catch (error) {
@@ -61,6 +127,7 @@ Future<UpdateManifest?> fetchUpdateManifest({
   required String publicKeyBase64,
   required String channel,
   Dio? dio,
+  CancelToken? cancelToken,
 }) async {
   if (baseUrl.isEmpty || publicKeyBase64.isEmpty) {
     throw const ReleaseManifestException('update source not configured');
@@ -71,10 +138,20 @@ Future<UpdateManifest?> fetchUpdateManifest({
   Uint8List signature;
   Uint8List publicKey;
   try {
-    manifest = await _fetchBytes(client, '$base/$channel/latest.json');
+    manifest = await _fetchBytes(
+      client,
+      '$base/$channel/latest.json',
+      cancelToken,
+    );
     signature = base64.decode(
       utf8
-          .decode(await _fetchBytes(client, '$base/$channel/latest.json.sig'))
+          .decode(
+            await _fetchBytes(
+              client,
+              '$base/$channel/latest.json.sig',
+              cancelToken,
+            ),
+          )
           .trim(),
     );
     publicKey = base64.decode(publicKeyBase64.trim());
@@ -114,14 +191,10 @@ Future<String> signManifestBytes(
   return base64.encode((await _ed25519.sign(manifest, keyPair: keyPair)).bytes);
 }
 
-/// The key pair a keygen seed file holds: the seed is the private bytes and
-/// the public key is derived from it.
 Future<SimpleKeyPair> signingKeyPairOf(String seedBase64) async {
   return _ed25519.newKeyPairFromSeed(base64.decode(seedBase64));
 }
 
-/// A fresh Ed25519 signing key pair whose seed keygen stores as
-/// update-signing.key.
 Future<SimpleKeyPair> newSigningKeyPair() => _ed25519.newKeyPair();
 
 final class UpdateArtifact {
@@ -186,6 +259,27 @@ final class UpdateManifest {
     if (version == null) {
       throw const ReleaseManifestException('tag');
     }
+    if (channel == stableUpdateChannel && version.isPrerelease) {
+      throw const ReleaseManifestException('prerelease');
+    }
+    final publishedAt = document['publishedAt'];
+    if (publishedAt is! String || DateTime.tryParse(publishedAt) == null) {
+      throw const ReleaseManifestException('publishedAt');
+    }
+    final notes = switch (document['notes']) {
+      final String notes => notes,
+      _ => '',
+    };
+    if (utf8.encode(notes).length > maxManifestNotesBytes) {
+      throw const ReleaseManifestException('notes');
+    }
+    final notesUrl = switch (document['notesUrl']) {
+      final String notesUrl when notesUrl.isNotEmpty => notesUrl,
+      _ => null,
+    };
+    if (notesUrl != null && !isValidNotesUrl(notesUrl)) {
+      throw const ReleaseManifestException('notesUrl');
+    }
     final artifacts = document['artifacts'];
     if (artifacts is! List || artifacts.isEmpty) {
       throw const ReleaseManifestException('artifacts');
@@ -194,14 +288,8 @@ final class UpdateManifest {
       channel: channel,
       tag: tag,
       version: version,
-      notes: switch (document['notes']) {
-        final String notes => notes,
-        _ => '',
-      },
-      notesUrl: switch (document['notesUrl']) {
-        final String notesUrl when notesUrl.isNotEmpty => notesUrl,
-        _ => null,
-      },
+      notes: notes,
+      notesUrl: notesUrl,
       artifacts: [
         for (final artifact in artifacts)
           _artifactOf(artifact, tag: tag, version: version),

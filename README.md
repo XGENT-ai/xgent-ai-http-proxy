@@ -74,10 +74,15 @@ ai.xgent.httpproxy.action.STOP
 ai.xgent.httpproxy.action.TOGGLE
 ```
 
-From a computer, the same works over adb:
+From a computer, the same works over adb. Naming the component explicitly is the most reliable form: a debug build
+(`applicationId` carries a `.dev` suffix) derives its actions from its own package name, unlike the release build
+(`ai.xgent.httpproxy`):
 
 ```bash
-adb shell am start -a ai.xgent.httpproxy.action.TOGGLE
+adb shell am start -n ai.xgent.httpproxy.dev/com.follow.clash.QuickActionConfirmActivity \
+  -a ai.xgent.httpproxy.dev.action.TOGGLE
+adb shell am start -n ai.xgent.httpproxy/com.follow.clash.QuickActionConfirmActivity \
+  -a ai.xgent.httpproxy.action.TOGGLE
 ```
 
 ## Build from source
@@ -109,8 +114,10 @@ Run `dart tool/package.dart --help` for options such as `--targets` or `--dry-ru
 
 Use a Mac with a Developer ID Application identity and a configured `notarytool` keychain profile. For the first
 release, generate the update-signing key pair with `dart tool/release.dart keygen --out "$SIGNING_DIR"`, where
-`SIGNING_DIR` is a controlled directory outside the repository. Reuse the same pair for subsequent updates. Keep the
-private key out of the repository and the publish tree.
+`SIGNING_DIR` is a controlled directory outside the repository. The private file carries a type marker, and
+`keygen` refuses to overwrite an existing identity; the public key goes into production builds through
+`--update-pub-key`. Reuse the same pair for subsequent updates. Keep the private key out of the repository and the
+publish tree.
 
 With `SIGNING_DIR` set and the tag matching the package version:
 
@@ -122,12 +129,23 @@ dart tool/package.dart macos --release --tag "$TAG" --env stable --notary-profil
   --update-pub-key "$SIGNING_DIR/update-signing.pub"
 dart tool/release.dart stage --tag "$TAG" --channel stable --manifest dist/manifest.json \
   --key-file "$SIGNING_DIR/update-signing.key" --out dist/publish
+dart tool/release.dart stage --tag "$TAG" --channel pre --manifest dist/manifest.json \
+  --key-file "$SIGNING_DIR/update-signing.key" --out dist/publish
 dart tool/release.dart verify --publish-dir dist/publish --pub-key-file "$SIGNING_DIR/update-signing.pub"
 ```
 
+`stage` cross-checks the key embedded in the package, the one the manifest records and the signing key, and
+refuses any disagreement; the `pre` channel takes prereleases and stable versions, while `stable` rejects a
+prerelease tag. A prerelease updates the `pre` channel only (drop the `--channel stable` step).
+
 Packaging signs and notarizes the DMG, then staples the ticket before hashing it. After verification and the macOS
-acceptance check, publish only the verified tree under `dist/publish/`, preserving its paths. Never upload a development
-output directory: those packages are for local testing, and `stage` rejects them.
+acceptance check, publish only the verified tree under `dist/publish/`, preserving its paths: upload everything
+under `<tag>/` first, and switch `<channel>/latest.json` and `latest.json.sig` in the last step. Never upload a
+development output directory: those packages are for local testing, and `stage` rejects them.
+
+**If the signing key is lost**, no trusted in-app update can be signed for installed users: generate a new key
+pair with `keygen`, build the following releases with the new public key, and have existing installs download one
+release manually from the release page; in-app updates work again from there.
 
 ## Provenance and license
 

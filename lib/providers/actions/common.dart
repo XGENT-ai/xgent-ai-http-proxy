@@ -169,7 +169,7 @@ class CommonAction extends _$CommonAction {
       );
       if (res == true) {
         if (asset == null) {
-          _openReleaseUrl(data, asset);
+          unawaited(_openReleaseUrl(data, asset));
         } else {
           unawaited(_downloadUpdate(data, asset));
         }
@@ -188,14 +188,20 @@ class CommonAction extends _$CommonAction {
     }
   }
 
-  void _openReleaseUrl(Map<String, dynamic> release, SelfUpdateAsset? asset) {
-    unawaited(
-      openReleasePage(
-        tag: release['tag_name'] as String,
-        notesUrl: release['notesUrl'] as String?,
-        asset: asset,
-      ),
+  /// Opens notes or the verified download; prompts when none applies.
+  Future<void> _openReleaseUrl(
+    Map<String, dynamic> release,
+    SelfUpdateAsset? asset,
+  ) async {
+    final opened = await openReleaseDownload(
+      release: release,
+      asset: asset ?? platformReleaseAsset(Abi.current()),
     );
+    if (!opened) {
+      await dialogs.showAlert(
+        message: TextSpan(text: currentAppLocalizations.updateNoLocalPackage),
+      );
+    }
   }
 
   /// Downloads the latest release for this build even when it is not newer.
@@ -268,7 +274,7 @@ class CommonAction extends _$CommonAction {
         return;
       }
       if (error is ReleaseFileMissingException) {
-        _openReleaseUrl(release, asset);
+        unawaited(_openReleaseUrl(release, asset));
         dialogs.showBanner(currentAppLocalizations.updateFileMissing);
         return;
       }
@@ -377,7 +383,12 @@ class CommonAction extends _$CommonAction {
       confirmText: currentAppLocalizations.goDownload,
     );
     if (res == true) {
-      unawaited(openReleasePage(tag: tag, asset: selfUpdateAsset));
+      unawaited(
+        openReleasePage(
+          tag: tag,
+          asset: selfUpdateAsset ?? platformReleaseAsset(Abi.current()),
+        ),
+      );
     }
   }
 }

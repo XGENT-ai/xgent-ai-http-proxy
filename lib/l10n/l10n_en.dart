@@ -4149,6 +4149,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The update file is not in the release. Download it from the release page.';
 
   @override
+  String get updateNoLocalPackage =>
+      'The release carries no package for this platform. See the release page for other platforms.';
+
+  @override
   String get defaultNameserverDesc =>
       'Resolves the hostnames of the other DNS servers. Use IP addresses only.';
 

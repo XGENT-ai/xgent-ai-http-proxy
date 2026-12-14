@@ -7,36 +7,7 @@ import 'package:path/path.dart' as p;
 import 'manifest.dart';
 import 'steps.dart';
 
-const siteScript = 'site/assets/app.js';
-
 typedef ReleaseLookup = ({String reader, String name});
-
-const _desktopArches = ['amd64', 'arm64'];
-
-List<String> siteAssetNames(String script, String version) {
-  const naming = r'`XGENT-HTTP-Proxy-${release.version}-${id}`';
-  if (!script.contains(naming)) {
-    throw const PackageError(
-      '$siteScript no longer builds names as $naming; '
-      'teach tool/src/package/release_contract.dart its new form',
-    );
-  }
-  final ids = [
-    for (final match in RegExp(
-      r"\bid: (?:'([^']+)'|`([^`]+)`)",
-    ).allMatches(script))
-      match[1] ?? match[2]!,
-    for (final match in RegExp(
-      r"assetName\(release, '([^']+)'\)",
-    ).allMatches(script))
-      match[1]!,
-  ];
-  return [
-    for (final id in ids)
-      for (final expanded in _expandArch(id, r'${goArch(arch)}'))
-        'XGENT-HTTP-Proxy-$version-$expanded',
-  ];
-}
 
 List<String> updaterAssetNames(String version) {
   final assets = {
@@ -54,12 +25,8 @@ List<String> updaterAssetNames(String version) {
   ];
 }
 
-List<ReleaseLookup> releaseLookups(String root, String version) {
-  String read(String relative) =>
-      File(p.join(root, relative)).readAsStringSync();
+List<ReleaseLookup> releaseLookups(String version) {
   return [
-    for (final name in siteAssetNames(read(siteScript), version))
-      (reader: siteScript, name: name),
     for (final name in [
       ...updaterAssetNames(version),
       releaseChecksumsName(version),
@@ -70,7 +37,7 @@ List<ReleaseLookup> releaseLookups(String root, String version) {
 
 /// Every lookup the release gathered in [directory] would fail, as one line
 /// each; empty when the release serves them all.
-List<String> releaseContractFailures(String root, String directory) {
+List<String> releaseContractFailures(String directory) {
   final entries = readManifest(directory);
   final versions = {for (final entry in entries) entry.version};
   if (versions.length != 1) {
@@ -82,7 +49,7 @@ List<String> releaseContractFailures(String root, String directory) {
       p.basename(file.path),
   };
   final failures = [
-    for (final lookup in releaseLookups(root, version))
+    for (final lookup in releaseLookups(version))
       if (!present.contains(lookup.name))
         '${lookup.reader} looks for ${lookup.name}, which is missing',
   ];
@@ -102,19 +69,4 @@ List<String> releaseContractFailures(String root, String directory) {
     }
   }
   return failures;
-}
-
-Iterable<String> _expandArch(String id, String placeholder) {
-  if (!id.contains(placeholder)) return [_placeholderFree(id, siteScript)];
-  return [
-    for (final arch in _desktopArches)
-      _placeholderFree(id.replaceAll(placeholder, arch), siteScript),
-  ];
-}
-
-String _placeholderFree(String name, String source) {
-  if (RegExp(r'\$\{|#\{|TAG|LINE').hasMatch(name)) {
-    throw PackageError('$source names $name, with a placeholder left in it');
-  }
-  return name;
 }

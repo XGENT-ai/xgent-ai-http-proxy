@@ -4199,6 +4199,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'La publication ne contient pas le fichier de mise à jour. Téléchargez-le depuis la page de publication.';
 
   @override
+  String get updateNoLocalPackage =>
+      'Cette version ne contient pas de paquet pour cette plateforme. Consultez la page de publication pour les autres plateformes.';
+
+  @override
   String get defaultNameserverDesc =>
       'Résout les noms des autres serveurs DNS. Adresses IP uniquement.';
 

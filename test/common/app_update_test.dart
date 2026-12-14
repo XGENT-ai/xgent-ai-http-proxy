@@ -58,6 +58,23 @@ void main() {
         expect(nameOn(abi, replaceable: true), isNull);
       }
     });
+
+    test('matches the host platform for a manual download', () {
+      String? platformOn(Abi abi) {
+        final asset = platformReleaseAsset(abi);
+        return asset == null ? null : updateAssetName('v0.9.4', asset);
+      }
+
+      expect(
+        platformOn(Abi.macosArm64),
+        'XGENT-HTTP-Proxy-0.9.4-macos-arm64.dmg',
+      );
+      expect(
+        platformOn(Abi.windowsX64),
+        'XGENT-HTTP-Proxy-0.9.4-windows-amd64-setup.exe',
+      );
+      expect(platformOn(Abi.linuxX64), isNull);
+    });
   });
 
   test('asks for the files a rebuild tag published', () {

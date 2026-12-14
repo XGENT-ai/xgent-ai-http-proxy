@@ -48,6 +48,9 @@ void main() {
     late int appsInDmg;
 
     setUp(() async {
+      final previousMode = resolveBuildMode;
+      resolveBuildMode = () => 'development';
+      addTearDown(() => resolveBuildMode = previousMode);
       bundle = await makeApp(p.join(temp.path, 'FlClash RS.app'), 'old');
       directory = p.join(temp.path, 'update');
       await Directory(directory).create();
@@ -259,6 +262,22 @@ void main() {
         MacosAppUpdate(bundle, runProcess: fake).verifyIdentity(staged),
         throwsA(rejected),
       );
+    });
+
+    test('an unknown BUILD_MODE refuses the whole identity flow', () async {
+      await useBuildMode('');
+
+      await expectLater(
+        MacosAppUpdate(bundle, runProcess: fake).verifyIdentity(staged),
+        throwsA(
+          isA<MacosUpdateException>().having(
+            (error) => error.message,
+            'message',
+            contains('BUILD_MODE'),
+          ),
+        ),
+      );
+      expect(calls.where((call) => call.first == 'spctl'), isEmpty);
     });
   });
 

@@ -4148,6 +4148,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'В релизе нет файла обновления. Скачайте его вручную со страницы релиза.';
 
   @override
+  String get updateNoLocalPackage =>
+      'В этом выпуске нет пакета для вашей платформы. Другие платформы смотрите на странице выпуска.';
+
+  @override
   String get defaultNameserverDesc =>
       'Разрешает имена других DNS-серверов. Только IP-адреса.';
 

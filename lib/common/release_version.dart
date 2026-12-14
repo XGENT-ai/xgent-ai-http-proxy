@@ -1,4 +1,4 @@
-// tool/publish.dart imports this on the plain Dart VM.
+// tool/package.dart imports this on the plain Dart VM.
 import 'package:fl_clash/common/release_asset.dart';
 
 /// `+M` rebuilds a prerelease after a fix: it only breaks a precedence tie, so
