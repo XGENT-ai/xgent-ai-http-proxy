@@ -204,6 +204,14 @@ Map<String, String> buildDefines({
   };
 }
 
+/// The step plan's view of the defines, with the public key's value left
+/// out: printed steps must not carry key material even when a misread file
+/// slips past the input checks.
+Map<String, String> describedDefines(Map<String, String> defines) => {
+  for (final MapEntry(:key, :value) in defines.entries)
+    key: key == 'UPDATE_PUBLIC_KEY' ? '<redacted>' : value,
+};
+
 List<Step> planBuild(
   PackageContext context, {
   required String env,
@@ -221,9 +229,12 @@ List<Step> planBuild(
     updatePublicKeyBase64: updatePublicKeyBase64,
   );
   final steps = <Step>[
-    Task('write env.json with ${jsonEncode(defines)}', () async {
-      File(context.path('env.json')).writeAsStringSync(jsonEncode(defines));
-    }),
+    Task(
+      'write env.json with ${jsonEncode(describedDefines(defines))}',
+      () async {
+        File(context.path('env.json')).writeAsStringSync(jsonEncode(defines));
+      },
+    ),
     if (context.release && context.os == ReleaseOs.android)
       Task('check the Android release signing inputs', () async {
         checkAndroidReleaseSigning(context.root);

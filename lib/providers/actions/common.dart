@@ -188,7 +188,8 @@ class CommonAction extends _$CommonAction {
     }
   }
 
-  /// Opens notes or the verified download; prompts when none applies.
+  /// Opens the verified download; prompts when the release has none for
+  /// this platform.
   Future<void> _openReleaseUrl(
     Map<String, dynamic> release,
     SelfUpdateAsset? asset,

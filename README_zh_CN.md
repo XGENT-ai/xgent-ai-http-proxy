@@ -124,15 +124,18 @@ dart tool/release.dart stage --tag "$TAG" --channel pre --manifest dist/manifest
 dart tool/release.dart verify --publish-dir dist/publish --pub-key-file "$SIGNING_DIR/update-signing.pub"
 ```
 
-`stage` 会核对包内公钥、清单记录的公钥与签名密钥三方一致，任一不符即拒绝；`pre` 渠道接受预发布与稳定版，
+`stage` 会核对打包时记录的公钥（`dist/manifest.json`）与签名密钥是否一致，任一不符即拒绝；它不从安装包
+内独立读取公钥。`pre` 渠道接受预发布与稳定版，
 `stable` 渠道拒绝预发布标签。预发布版本只更新 `pre` 渠道（省去 `--channel stable` 那一步）。
 
 打包工具先对 DMG 签名并公证，附加公证票据后才计算哈希。校验和 macOS 真机验收通过后，只发布
 `dist/publish/` 中已校验的内容，并保留目录结构：先上传 `<tag>/` 下的全部产物，最后一步才上传并切换
 `<channel>/latest.json` 与 `latest.json.sig`。开发包仅用于本地测试，不得上传；`stage` 会拒绝开发包清单。
 
-**签名密钥丢失时**，无法再为已安装用户签出可信的应用内更新：改用 `keygen` 生成新密钥对，把新公钥注入
-后续正式包；已安装的旧版本内嵌旧公钥，需要从发布页手动下载一次新版本，之后恢复应用内更新。
+**签名密钥丢失或泄露时**，已安装版本只信任内嵌的旧公钥，新密钥签出的清单不会被接受，无法经应用内更新
+恢复：改用 `keygen` 生成新密钥对并停用旧链（泄露后旧私钥仍能签出旧版本接受的清单，不得继续用它发布），
+公告说明需手动更新；经独立可信渠道（官网直接下载）提供内嵌新公钥且平台签名合规的安装包，用户手动安装
+一次后恢复应用内更新。
 
 ## 来源与许可
 

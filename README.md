@@ -134,8 +134,9 @@ dart tool/release.dart stage --tag "$TAG" --channel pre --manifest dist/manifest
 dart tool/release.dart verify --publish-dir dist/publish --pub-key-file "$SIGNING_DIR/update-signing.pub"
 ```
 
-`stage` cross-checks the key embedded in the package, the one the manifest records and the signing key, and
-refuses any disagreement; the `pre` channel takes prereleases and stable versions, while `stable` rejects a
+`stage` cross-checks the public key the build recorded (`dist/manifest.json`) with the one the signing key
+derives, and refuses any disagreement; it does not read a key back out of the installers. The `pre` channel
+takes prereleases and stable versions, while `stable` rejects a
 prerelease tag. A prerelease updates the `pre` channel only (drop the `--channel stable` step).
 
 Packaging signs and notarizes the DMG, then staples the ticket before hashing it. After verification and the macOS
@@ -143,9 +144,12 @@ acceptance check, publish only the verified tree under `dist/publish/`, preservi
 under `<tag>/` first, and switch `<channel>/latest.json` and `latest.json.sig` in the last step. Never upload a
 development output directory: those packages are for local testing, and `stage` rejects them.
 
-**If the signing key is lost**, no trusted in-app update can be signed for installed users: generate a new key
-pair with `keygen`, build the following releases with the new public key, and have existing installs download one
-release manually from the release page; in-app updates work again from there.
+**If the signing key is lost or leaked**, installed versions only trust the old public key they embed, so
+trust cannot be restored through the in-app update chain: generate a new key pair with `keygen` and retire
+the old chain (a leaked key still signs manifests old versions accept; do not keep publishing with it),
+announce that a manual update is required, distribute an installer that embeds the new public key and carries
+a valid platform signature through an independent trusted channel (direct download from the site), and have
+existing users install it manually once; in-app updates work again from there.
 
 ## Provenance and license
 

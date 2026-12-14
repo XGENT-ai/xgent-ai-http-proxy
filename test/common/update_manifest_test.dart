@@ -162,8 +162,16 @@ void main() {
       );
     });
 
-    test('refuses a publishedAt no date can parse', () {
-      for (final publishedAt in [null, 'not a date', 7]) {
+    test('refuses a publishedAt that is not an RFC 3339 date-time', () {
+      final publishedAts = [
+        null,
+        'not a date',
+        7,
+        // DateTime.tryParse accepts both of these; the contract does not.
+        '2026-12-14',
+        '2026-02-31T25:61:00Z',
+      ];
+      for (final publishedAt in publishedAts) {
         expect(
           () => UpdateManifest.parse(
             _manifestBytes(publishedAt: publishedAt),
@@ -173,6 +181,16 @@ void main() {
           reason: '$publishedAt',
         );
       }
+      expect(
+        UpdateManifest.parse(
+          _manifestBytes(
+            publishedAt: '2028-02-29T00:00:00+05:30',
+            artifacts: [_artifact(ReleaseOs.macos, ReleaseArch.arm64)],
+          ),
+          channel: 'stable',
+        ).tag,
+        'v1.0.0',
+      );
     });
 
     test('refuses notes over the 64 KiB the manifest carries', () {

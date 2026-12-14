@@ -58,17 +58,42 @@ bool isValidNotesUrl(String url) {
   return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
 }
 
+final _publishedAtPattern = RegExp(
+  r'^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$',
+);
+
+bool isValidPublishedAt(String value) {
+  final match = _publishedAtPattern.firstMatch(value);
+  if (match == null) return false;
+  int part(int group) => int.parse(match.group(group)!);
+  if (part(4) > 23 || part(5) > 59 || part(6) > 59) return false;
+  final offset = match.group(8)!;
+  if (offset.length > 1 &&
+      (int.parse(offset.substring(1, 3)) > 23 ||
+          int.parse(offset.substring(4)) > 59)) {
+    return false;
+  }
+  const daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  final year = part(1);
+  final month = part(2);
+  var days = daysInMonth[month - 1];
+  if (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) {
+    days = 29;
+  }
+  return part(3) <= days && DateTime.tryParse(value) != null;
+}
+
 /// The base64 public key a --update-pub-key input holds; a signing private
 /// key file never passes.
 String decodeUpdatePublicKeyFile(String path) {
-  final name = p.basename(path);
-  if (name == updateSigningKeyName || name.endsWith('.key')) {
+  if (_namesSigningPrivateKeyFile(path)) {
     throw const ReleaseManifestException(
       'is a signing key file, not a public key',
     );
   }
   final content = File(path).readAsStringSync().trim();
-  if (const LineSplitter().convert(content).first == signingPrivateKeyMarker) {
+  final lines = const LineSplitter().convert(content);
+  if (lines.isNotEmpty && lines.first == signingPrivateKeyMarker) {
     throw const ReleaseManifestException(
       'holds a signing private key, not a public key',
     );
@@ -85,6 +110,12 @@ String decodeUpdatePublicKeyFile(String path) {
     );
   }
   return content;
+}
+
+bool _namesSigningPrivateKeyFile(String path) {
+  // Lowercased: a case-variant path opens the same file on macOS.
+  final name = p.basename(path).toLowerCase();
+  return name == updateSigningKeyName || name.endsWith('.key');
 }
 
 /// The seed a signing key file holds, marker form or the bare legacy form.
@@ -263,7 +294,7 @@ final class UpdateManifest {
       throw const ReleaseManifestException('prerelease');
     }
     final publishedAt = document['publishedAt'];
-    if (publishedAt is! String || DateTime.tryParse(publishedAt) == null) {
+    if (publishedAt is! String || !isValidPublishedAt(publishedAt)) {
       throw const ReleaseManifestException('publishedAt');
     }
     final notes = switch (document['notes']) {

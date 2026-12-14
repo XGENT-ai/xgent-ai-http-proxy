@@ -11,8 +11,8 @@ import '../../tool/src/package/release_contract.dart';
 
 const _version = '0.9.5';
 
-/// The release matrix this repository ships, as one (os, arch) row per
-/// published installer line; android always builds its three ABIs.
+/// One (os, arch) row per published installer line; android's row always
+/// builds its three ABIs.
 const _releaseMatrix = [
   (os: ReleaseOs.android, arch: ReleaseArch.universal),
   (os: ReleaseOs.windows, arch: ReleaseArch.amd64),
@@ -23,8 +23,8 @@ const _releaseMatrix = [
   (os: ReleaseOs.macos, arch: ReleaseArch.arm64),
 ];
 
-/// Packages every row of the release matrix the way the release does, with
-/// each file holding its own name, and merges them into [directory].
+/// Packages every row the way the release does, each file holding its own
+/// name, and merges them into [directory].
 Future<void> _writeRelease(String directory) async {
   final entries = <ManifestEntry>[];
   for (final row in _releaseMatrix) {

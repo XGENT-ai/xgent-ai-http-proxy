@@ -177,6 +177,12 @@ Future<String> mergeManifests(List<String> inputs, String output) async {
       final String key when key.isNotEmpty => key,
       _ => '',
     };
+    if (key.isEmpty && mode == productionBuildMode) {
+      throw PackageError(
+        '$input records no updatePublicKey; rebuild it with the current '
+        'tool so the merged manifest pins the signing key',
+      );
+    }
     if (updatePublicKey.isEmpty) {
       updatePublicKey = key;
     } else if (updatePublicKey != key) {

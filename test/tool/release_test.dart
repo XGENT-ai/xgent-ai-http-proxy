@@ -100,8 +100,14 @@ void main() {
       );
       expect(File(keys.keyPath).readAsStringSync(), key);
       expect(File(keys.pubPath).readAsStringSync(), pub);
-      expect(File(p.join(single.path, updateSigningKeyName)).existsSync(), isFalse);
-      expect(File(p.join(single.path, updateSigningPubName)).readAsStringSync(), 'x');
+      expect(
+        File(p.join(single.path, updateSigningKeyName)).existsSync(),
+        isFalse,
+      );
+      expect(
+        File(p.join(single.path, updateSigningPubName)).readAsStringSync(),
+        'x',
+      );
     });
 
     test('grows a key pair stage can sign with', () async {
@@ -124,21 +130,35 @@ void main() {
     });
 
     test('keeps signing with a bare seed from before the marker', () async {
-      final seed = signingSeedOfFileContent(
-        File(keys.keyPath).readAsStringSync(),
-      );
-      final pub = base64.decode(File(keys.pubPath).readAsStringSync().trim());
-      final bytes = utf8.encode('manifest');
-      final signature = base64.decode(
-        await signManifestBytes(bytes, await signingKeyPairOf(seed)),
+      final legacy = File(p.join(temp.path, 'legacy', updateSigningKeyName))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          signingSeedOfFileContent(File(keys.keyPath).readAsStringSync()),
+        );
+      final dist = await _dist(
+        'stage_legacy_seed',
+        'XGENT-HTTP-Proxy-1.0.1-macos-arm64.dmg',
+        '1.0.1',
+        updatePublicKeyBase64: pubKey,
       );
 
-      expect(await verifyManifestSignature(bytes, signature, pub), isTrue);
+      await stageRelease(
+        tag: 'v1.0.1',
+        channel: 'stable',
+        keyFile: legacy.path,
+        out: p.join(temp.path, 'publish-legacy'),
+        manifestPaths: [p.join(dist.path, manifestName)],
+      );
+
+      await verifyPublishDirectory(
+        directory: p.join(temp.path, 'publish-legacy'),
+        pubKeyFile: keys.pubPath,
+      );
     });
   });
 
   group('public key inputs', () {
-    test('refuses a signing key file by its name and its marker', () {
+    test('refuses a signing key file by its name, its marker and its case', () {
       expect(
         () => decodeUpdatePublicKeyFile(keys.keyPath),
         throwsA(
@@ -161,12 +181,41 @@ void main() {
           ),
         ),
       );
+      // Same file, different case, on a case-insensitive filesystem.
+      final uppercase = File(p.join(temp.path, 'update-signing.KEY'))
+        ..writeAsStringSync(
+          signingSeedOfFileContent(File(keys.keyPath).readAsStringSync()),
+        );
+      expect(
+        () => decodeUpdatePublicKeyFile(uppercase.path),
+        throwsA(
+          isA<ReleaseManifestException>().having(
+            (error) => error.reason,
+            'reason',
+            'is a signing key file, not a public key',
+          ),
+        ),
+      );
     });
 
     test('accepts the public key file', () {
       expect(
         decodeUpdatePublicKeyFile(keys.pubPath),
         File(keys.pubPath).readAsStringSync().trim(),
+      );
+    });
+
+    test('answers an empty file with a controlled key length error', () {
+      final empty = File(p.join(temp.path, 'empty.pub'))..writeAsStringSync('');
+      expect(
+        () => decodeUpdatePublicKeyFile(empty.path),
+        throwsA(
+          isA<ReleaseManifestException>().having(
+            (error) => error.reason,
+            'reason',
+            'holds a 0-byte public key, expected 32',
+          ),
+        ),
       );
     });
   });

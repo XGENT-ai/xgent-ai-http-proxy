@@ -109,15 +109,13 @@ Future<bool> openReleasePage({
       : launchReleasePage(releaseAssetUri(tag, name));
 }
 
-/// Opens a release's notes page or its verified download; false if none.
+/// Opens the release's verified download for [asset]'s platform; false
+/// when the release carries none, which callers prompt for. The notes page
+/// is a separate action ([openReleasePage]), not this download's fallback.
 Future<bool> openReleaseDownload({
   required Map<String, dynamic> release,
   SelfUpdateAsset? asset,
 }) {
-  final notesUrl = release['notesUrl'] as String?;
-  if (notesUrl case final url? when url.isNotEmpty) {
-    return launchReleasePage(Uri.parse(url));
-  }
   if (asset == null) return Future.value(false);
   final name = updateAssetName(release['tag_name'] as String, asset);
   for (final entry in release['assets'] as List? ?? const []) {

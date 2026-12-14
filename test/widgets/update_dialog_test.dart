@@ -249,6 +249,7 @@ void main() {
           'schema': 1,
           'channel': 'stable',
           'tag': 'v0.8.96',
+          'publishedAt': '2026-08-16T00:00:00Z',
           'notes': '',
           'artifacts': artifacts,
         }),
@@ -313,7 +314,7 @@ void main() {
       await tapCancel(tester);
     });
 
-    testWidgets('opens the asset url for a file the release lacks', (
+    testWidgets('prompts when the release lacks the platform package', (
       tester,
     ) async {
       final (:manifest, :signature) = await signedManifest([
@@ -330,14 +331,16 @@ void main() {
       debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
       addTearDown(() => debugPrint = previousPrint);
 
+      const prompt =
+          'The release carries no package for this platform. '
+          'See the release page for other platforms.';
       final container = await startUpdate(tester);
-      await settleUntil(tester, () => launched.isNotEmpty);
-      await tester.pump();
+      await settleUntil(tester, () => shows(prompt));
+      await tester.pumpAndSettle();
 
       expect(container.read(updateDownloadStateProvider), isNull);
-      expect(launched, [
-        Uri.parse('https://update.xgent.example/http-proxy/v0.8.96/$asset'),
-      ]);
+      expect(launched, isEmpty);
+      expect(shows(prompt), isTrue);
       expect(
         printed,
         contains(
@@ -405,6 +408,131 @@ void main() {
 
       expect(container.read(updateDownloadStateProvider), isNull);
       expect(shows('Update failed'), isFalse);
+    });
+  });
+
+  group('a build that cannot update itself', () {
+    const dmg = 'XGENT-HTTP-Proxy-0.8.96-macos-arm64.dmg';
+    final dmgUrl = Uri.parse(
+      'https://update.xgent.example/http-proxy/v0.8.96/$dmg',
+    );
+    final launched = <Uri>[];
+    late SelfUpdateAsset? Function() resolveAsset;
+    late Future<bool> Function(Uri) launch;
+
+    setUp(() {
+      resolveAsset = resolveSelfUpdateAsset;
+      launch = launchReleasePage;
+      launched.clear();
+      launchReleasePage = (uri) async {
+        launched.add(uri);
+        return true;
+      };
+      // The manual download resolves the platform from the host ABI, which
+      // is an arm64 macOS dmg in this test VM.
+      resolveSelfUpdateAsset = () => null;
+    });
+
+    tearDown(() {
+      resolveSelfUpdateAsset = resolveAsset;
+      launchReleasePage = launch;
+    });
+
+    bool shows(String text) => find.text(text).evaluate().isNotEmpty;
+
+    /// Downloading and launching land on real async, outside fake-async.
+    Future<void> settleUntil(WidgetTester tester, bool Function() done) async {
+      for (var i = 0; i < 50 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Map<String, dynamic> releaseWith(
+      List<Map<String, dynamic>> assets, {
+      String? notesUrl,
+    }) => <String, dynamic>{
+      'tag_name': 'v0.8.96',
+      'channel': 'stable',
+      'body': _bulletsOnly,
+      'notesUrl': ?notesUrl,
+      'assets': assets,
+    };
+
+    Map<String, dynamic> assetNamed(String name, String os, String arch) => {
+      'name': name,
+      'size': 1,
+      'sha256': '0' * 64,
+      'os': os,
+      'arch': arch,
+      'form': null,
+      'url': 'https://update.xgent.example/http-proxy/v0.8.96/$name',
+    };
+
+    Future<ProviderContainer> startGoDownload(
+      WidgetTester tester,
+      Map<String, dynamic> release,
+    ) async {
+      final container = await pumpApp(tester);
+      final shown = container
+          .read(commonActionProvider.notifier)
+          .checkUpdateResultHandle(data: release, isUser: true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Download'));
+      await tester.pumpAndSettle();
+      await shown;
+      return container;
+    }
+
+    testWidgets('downloads the verified asset even with a notes page', (
+      tester,
+    ) async {
+      final container = await startGoDownload(
+        tester,
+        releaseWith([
+          assetNamed(dmg, 'macos', 'arm64'),
+        ], notesUrl: 'https://update.xgent.example/release-notes'),
+      );
+      await settleUntil(tester, () => launched.isNotEmpty);
+
+      expect(launched, [dmgUrl]);
+      expect(container.read(updateDownloadStateProvider), isNull);
+    });
+
+    testWidgets('opens the asset without a notes page', (tester) async {
+      await startGoDownload(
+        tester,
+        releaseWith([assetNamed(dmg, 'macos', 'arm64')]),
+      );
+      await settleUntil(tester, () => launched.isNotEmpty);
+
+      expect(launched, [dmgUrl]);
+    });
+
+    testWidgets('prompts when the platform package is missing', (tester) async {
+      await startGoDownload(
+        tester,
+        releaseWith([
+          assetNamed(
+            'XGENT-HTTP-Proxy-0.8.96-android-armv7.apk',
+            'android',
+            'armv7',
+          ),
+        ], notesUrl: 'https://update.xgent.example/release-notes'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(launched, isEmpty);
+      expect(
+        shows(
+          'The release carries no package for this platform. '
+          'See the release page for other platforms.',
+        ),
+        isTrue,
+      );
+      await tapCancel(tester);
     });
   });
 
